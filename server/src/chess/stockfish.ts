@@ -97,6 +97,20 @@ export function terminateAllActiveEngines(): void {
   activeStockfishEngines.clear();
 }
 
+/**
+ * How to launch a UCI engine other than the default Stockfish. lc0 (the Maia
+ * bots) goes through here so it shares the process, watchdog and teardown
+ * handling below instead of growing a copy of it.
+ */
+export interface UciEngineOptions {
+  /** Binary to run. Defaults to the discovered Stockfish. */
+  path?: string;
+  /** Command-line arguments, passed as-is (no shell). */
+  args?: string[];
+  /** Log prefix, e.g. `lc0`. */
+  label?: string;
+}
+
 export class StockfishEngine {
   readonly kind = 'local' as const;
   // The handle callers talk to; quit() clears it so no further UCI goes out.
@@ -111,12 +125,17 @@ export class StockfishEngine {
   // this set so callers never deadlock when the engine dies mid-search.
   private deathHandlers = new Set<(err: Error) => void>();
   private readonly path: string;
+  private readonly args: string[];
+  private readonly label: string;
   private ready = false;
 
-  constructor(path?: string) {
-    const p = path ?? discoverStockfishPath();
+  constructor(pathOrOptions?: string | UciEngineOptions) {
+    const opts = typeof pathOrOptions === 'string' ? { path: pathOrOptions } : pathOrOptions ?? {};
+    const p = opts.path ?? discoverStockfishPath();
     if (!p) throw new Error('Stockfish binary not found. Run setup.ps1 or set STOCKFISH_PATH.');
     this.path = p;
+    this.args = opts.args ?? [];
+    this.label = opts.label ?? 'stockfish';
   }
 
   static async test(path?: string): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
@@ -134,7 +153,7 @@ export class StockfishEngine {
   }
 
   async start(): Promise<void> {
-    const proc = spawn(this.path, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(this.path, this.args, { stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = proc;
     this.child = proc;
     activeStockfishEngines.add(this);
@@ -149,7 +168,10 @@ export class StockfishEngine {
     });
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (chunk: string) => this.onData(chunk));
-    proc.on('error', (err) => console.error('[stockfish]', err));
+    // Nobody reads stderr; drain it so a chatty engine (lc0 logs there) can
+    // never fill the pipe and block.
+    proc.stderr.resume();
+    proc.on('error', (err) => console.error(`[${this.label}]`, err));
     await this.send('uci');
     await this.waitFor((l) => l === 'uciok');
     this.ready = true;
@@ -265,7 +287,7 @@ export class StockfishEngine {
       const giveUp = (why: string) => {
         if (settled || stopSent) return;
         stopSent = true;
-        console.warn(`[stockfish] search ${why}; sending stop`);
+        console.warn(`[${this.label}] search ${why}; sending stop`);
         try { this.proc?.stdin.write('stop\n'); } catch { /* ignore */ }
         graceTimer = setTimeout(() => {
           finish(new Error(`engine_search_timeout (${why})`));
@@ -404,11 +426,13 @@ export class StockfishEngine {
     };
   }
 
-  async bestMove(fen: string, opts: { depth?: number; movetimeMs?: number; skill?: number }): Promise<string | null> {
+  async bestMove(fen: string, opts: { depth?: number; movetimeMs?: number; nodes?: number; skill?: number }): Promise<string | null> {
     assertNoNewline(fen, 'fen');
     if (opts.skill !== undefined) await this.setOption('Skill Level', opts.skill);
     await this.send(`position fen ${fen}`);
-    if (opts.movetimeMs !== undefined) await this.send(`go movetime ${opts.movetimeMs}`);
+    // `nodes` is how Maia plays: one network evaluation, no search.
+    if (opts.nodes !== undefined) await this.send(`go nodes ${opts.nodes}`);
+    else if (opts.movetimeMs !== undefined) await this.send(`go movetime ${opts.movetimeMs}`);
     else await this.send(`go depth ${opts.depth ?? 12}`);
     let best: string | null = null;
     await this.awaitSearch((line) => {

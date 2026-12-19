@@ -14,7 +14,10 @@ export interface HintPreferences {
 export type HintLimit =
   | { hint_mode: 'depth'; hint_depth: number }
   | { hint_mode: 'time'; hint_duration_ms: number };
-export type Difficulty = 'kid' | 'beginner' | 'easy' | 'medium' | 'hard' | 'master' | 'stockfish';
+export type StockfishDifficulty = 'kid' | 'beginner' | 'easy' | 'medium' | 'hard' | 'master' | 'stockfish';
+/** A human-like Maia bot at that rating (see chess/maia.ts). */
+export type MaiaDifficulty = `maia-${1100 | 1200 | 1300 | 1400 | 1500 | 1600 | 1700 | 1800 | 1900}`;
+export type Difficulty = StockfishDifficulty | MaiaDifficulty;
 export type Color = 'white' | 'black';
 export type Classification = 'brilliant' | 'great' | 'best' | 'excellent' | 'good' | 'book' | 'forced' | 'inaccuracy' | 'mistake' | 'blunder' | 'miss';
 

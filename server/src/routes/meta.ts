@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { config } from '../config.js';
 import { checkForUpdate, updateCheckEnabled } from '../updates.js';
+import { availableMaiaLevels } from '../chess/maia.js';
 
 const router = new Hono();
 
@@ -39,6 +40,12 @@ router.get('/update', async (c) => {
   }
   const info = await checkForUpdate(readVersion());
   return c.json({ enabled: true, ...info });
+});
+
+// Which optional bots this server can run. The Play page shows the human-like
+// Maia bots only for the ratings listed here (none without lc0 or weights).
+router.get('/bots', (c) => {
+  return c.json({ maia: availableMaiaLevels() });
 });
 
 router.get('/changelog', (c) => {

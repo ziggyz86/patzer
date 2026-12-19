@@ -16,11 +16,12 @@ import { fmtClock } from '../lib/utils';
 import { api } from '../api';
 import { ReconnectingSocket, type SocketLike } from '../lib/reconnectingSocket';
 import { soundForMove, inferMoveFlagsFromSan, playSound } from '../lib/sounds';
-import type { Difficulty, Classification } from '../types';
+import type { Difficulty, StockfishDifficulty, Classification } from '../types';
 import { parseFromPosition } from '../lib/fromPosition';
+import { maiaDifficulty, maiaRating } from '../lib/bots';
 import { useImmersive } from '../state/immersive';
 
-const DIFFICULTIES: Difficulty[] = ['kid','beginner','easy','medium','hard','master','stockfish'];
+const DIFFICULTIES: StockfishDifficulty[] = ['kid','beginner','easy','medium','hard','master','stockfish'];
 const TIME_CONTROLS = ['untimed','bullet','blitz','rapid','classical'] as const;
 
 interface Move { ply: number; san: string; uci: string; classification?: Classification }
@@ -159,6 +160,9 @@ export default function Play() {
   const [setupTab, setSetupTab] = useState<'bot' | 'friend'>('bot');
 
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
+  // Ratings of the human-like Maia bots this server has installed (none in a
+  // dev checkout without lc0 — the picker then shows Stockfish tiers only).
+  const [maiaLevels, setMaiaLevels] = useState<number[]>([]);
   const [color, setColor] = useState<'white' | 'black' | 'random'>('white');
   // From a position the link suggests your colour; you can still switch it.
   const [fromColor, setFromColor] = useState<'white' | 'black'>('white');
@@ -259,6 +263,12 @@ export default function Play() {
     api.get<{ configured: boolean }>('/api/coach/status')
       .then((s) => setCoachConfigured(s.configured))
       .catch(() => setCoachConfigured(false));
+  }, []);
+
+  useEffect(() => {
+    api.get<{ maia: number[] }>('/api/meta/bots')
+      .then((b) => setMaiaLevels(b.maia))
+      .catch(() => setMaiaLevels([]));
   }, []);
 
   // Once a bot game is over and saved there is nothing left to hold a socket
@@ -866,7 +876,9 @@ export default function Play() {
                 <div className="min-w-0 flex-1 text-sm">
                   <div className="font-medium">
                     {t('play.resume.bot', {
-                      difficulty: t(`play.diff.${live.bot.difficulty}`),
+                      difficulty: maiaRating(live.bot.difficulty) !== null
+                        ? `Maia ${maiaRating(live.bot.difficulty)}`
+                        : t(`play.diff.${live.bot.difficulty}`),
                       defaultValue: 'Against {{difficulty}}',
                     })}
                   </div>
@@ -941,6 +953,28 @@ export default function Play() {
                   </button>
                 ))}
               </div>
+              {maiaLevels.length > 0 && (
+                <div className="mt-4">
+                  <div className="text-sm font-semibold">{t('play.maia.title', { defaultValue: 'Human-like (Maia)' })}</div>
+                  <p className="mb-2 text-xs text-chesscom-500">
+                    {t('play.maia.desc', { defaultValue: 'Learned from real games: plays like a person at that rating, mistakes and all.' })}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-9">
+                    {maiaLevels.map((rating) => {
+                      const d = maiaDifficulty(rating);
+                      return (
+                        <button key={d} onClick={() => setDifficulty(d)}
+                          className={`rounded-md border px-2 py-2 text-center text-sm font-semibold transition-colors
+                            ${difficulty === d
+                              ? 'border-green-500 bg-green-500 text-white shadow-soft'
+                              : 'border-chesscom-200 bg-white hover:border-chesscom-300 dark:border-chesscom-700 dark:bg-chesscom-800 dark:hover:border-chesscom-600'}`}>
+                          {rating}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
             <div>
               <div className="label mb-2">{t('play.color')}</div>

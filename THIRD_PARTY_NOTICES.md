@@ -17,6 +17,12 @@ If GPL is a problem for you, you would need to swap chessground for an MIT-compa
 
 The container image apt-installs the upstream Stockfish package, which is GPL-3.0. We invoke it as a separate process over UCI; we do not link against it. Same redistribution caveat applies.
 
+## lc0 and the Maia weights (GPL-3.0)
+
+> https://github.com/LeelaChessZero/lc0 · https://github.com/CSSLab/maia-chess
+
+The human-like bots run [lc0](https://github.com/LeelaChessZero/lc0) (GPL-3.0), built from a pinned release tag in the Docker image, with the [Maia](https://github.com/CSSLab/maia-chess) network weights (GPL-3.0), downloaded at a pinned commit and checked by sha256. Like Stockfish, lc0 runs as a separate process over UCI. Same redistribution caveat applies.
+
 ## Board move sounds (CC0)
 
 `web/src/assets/sounds/board-move.wav` and `board-capture.wav` are cut from

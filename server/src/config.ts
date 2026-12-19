@@ -134,6 +134,10 @@ export const config = {
   dbPath,
   sessionSecret: loadOrCreateSessionSecret(dbPath),
   stockfishPathHint: process.env.STOCKFISH_PATH || undefined,
+  // Maia (human-like bots): lc0 plus one maia-<rating>.pb.gz per rating.
+  // Optional — when either is missing the Maia bots are simply not offered.
+  maiaLc0Path: resolve(PROJECT_ROOT, process.env.MAIA_LC0_PATH || '/opt/maia/lc0'),
+  maiaWeightsDir: resolve(PROJECT_ROOT, process.env.MAIA_WEIGHTS_DIR || '/opt/maia/weights'),
   projectRoot: PROJECT_ROOT,
   cookieSecure: parseBool(process.env.COOKIE_SECURE, false),
   oidc,

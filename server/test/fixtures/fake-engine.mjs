@@ -10,6 +10,8 @@
 //   wedge-ignores-stop  — goes silent on `go` and ignores `stop` too
 //   chatty-never-lands  — keeps printing info forever, never sends bestmove
 //   configurable-hint  — distinguishes the requested time and depth limits
+//   lc0                — names itself after its command-line arguments and
+//                        only moves for `go nodes 1`, like Maia is played
 const mode = process.env.FAKE_ENGINE_MODE ?? 'healthy';
 let chatter;
 
@@ -28,7 +30,11 @@ process.stdin.on('data', (chunk) => {
 function say(s) { process.stdout.write(s + '\n'); }
 
 function handle(line) {
-  if (line === 'uci') { say('id name FakeEngine 1'); say('uciok'); return; }
+  if (line === 'uci') {
+    say(mode === 'lc0' ? `id name FakeLc0 ${process.argv.slice(2).join(' ')}` : 'id name FakeEngine 1');
+    say('uciok');
+    return;
+  }
   if (line === 'isready') { say('readyok'); return; }
   if (line === 'quit') { clearInterval(chatter); process.exit(0); }
   if (line.startsWith('setoption') || line.startsWith('position') || line === 'ucinewgame') return;
@@ -46,6 +52,9 @@ function handle(line) {
       }[line];
       if (move) say(`info depth 19 seldepth 21 multipv 1 score cp 20 pv ${move} e7e5`);
       say(`bestmove ${move ?? '(none)'}`);
+    } else if (mode === 'lc0') {
+      if (line === 'go nodes 1') say('info depth 1 seldepth 1 time 4 nodes 1 score cp 99 tbhits 0 pv e2e4');
+      say(`bestmove ${line === 'go nodes 1' ? 'e2e4' : '(none)'}`);
     } else if (mode === 'chatty-never-lands') {
       chatter = setInterval(() => say('info depth 9 seldepth 9 multipv 1 score cp 12 pv e2e4'), 50);
     }

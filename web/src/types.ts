@@ -4,7 +4,10 @@ export const CLASSIFICATIONS: Classification[] = [
   'brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced', 'inaccuracy', 'mistake', 'blunder', 'miss',
 ];
 
-export type Difficulty = 'kid' | 'beginner' | 'easy' | 'medium' | 'hard' | 'master' | 'stockfish';
+export type StockfishDifficulty = 'kid' | 'beginner' | 'easy' | 'medium' | 'hard' | 'master' | 'stockfish';
+/** A human-like Maia bot at that rating; offered only when the server has it. */
+export type MaiaDifficulty = `maia-${number}`;
+export type Difficulty = StockfishDifficulty | MaiaDifficulty;
 
 export type TimeClass = 'bullet' | 'blitz' | 'rapid' | 'daily';
 

@@ -1,6 +1,7 @@
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Server, IncomingMessage } from 'node:http';
 import { Chess } from 'chess.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createPvpGamePair } from '../chess/pvpGames.js';
 import { resolveTimeControl } from '../chess/timeClass.js';
 import { applyTakeback } from '../chess/takeback.js';
@@ -8,6 +9,7 @@ import { persistLiveBotGame, clearLiveBotGame, loadLiveBotGame, type LiveHint, t
 import { lookupUser, SESSION_COOKIE_NAME } from '../auth/sessions.js';
 import { wsHandshakeAllowed } from '../auth/hostGuard.js';
 import { StockfishEngine } from '../chess/stockfish.js';
+import { availableMaiaLevels, botOpponentName, createMaiaEngine, isMaiaDifficulty, maiaLevel, maiaMoveDelayMs } from '../chess/maia.js';
 import { hintBudget, searchHint, startAnalysisEngine, stopHintSearch } from '../chess/hintSearch.js';
 import { db } from '../db.js';
 import { analyzePgn, analyzePgnFull, saveAnalysis } from '../routes/analyze.js';
@@ -18,7 +20,7 @@ import { classifyTimeControl, type TimeClass } from '../chess/timeClass.js';
 import { GLICKO_DEFAULTS, inflateRd, updatePair } from '../chess/glicko.js';
 import { chatStream, llmConfigured } from '../coach/llm.js';
 import { coachExplain } from '../coach/explain.js';
-import { HINT_LIMITS, type AuthedUser, type Difficulty, type Classification, type HintLimit } from '../types.js';
+import { HINT_LIMITS, type AuthedUser, type Difficulty, type StockfishDifficulty, type Classification, type HintLimit } from '../types.js';
 import { notifyUser } from './lobby.js';
 import { startFromPosition, startFenOf } from '../chess/startFen.js';
 
@@ -37,7 +39,7 @@ interface DifficultyConfig {
   movetimeMs: number;
 }
 
-const DIFFICULTY: Record<Difficulty, DifficultyConfig> = {
+const DIFFICULTY: Record<StockfishDifficulty, DifficultyConfig> = {
   kid:        { uciElo:  196, depth: 2,  movetimeMs: 192 },  // Stockfish floor + depth 1 = many hung pieces, deliberately
   beginner:   { uciElo:  428, depth: 3,  movetimeMs: 294 },  
   easy:       { uciElo:  724, depth: 5,  movetimeMs: 348 },
@@ -57,6 +59,35 @@ async function applyDifficulty(engine: StockfishEngine, conf: DifficultyConfig):
   } else {
     await engine.setOption('UCI_LimitStrength', 'false');
   }
+}
+
+/** A bot the client asked for, or Medium for anything we don't know. */
+function parseDifficulty(raw: unknown): Difficulty {
+  if (typeof raw !== 'string') return 'medium';
+  if (Object.hasOwn(DIFFICULTY, raw) || isMaiaDifficulty(raw)) return raw as Difficulty;
+  return 'medium';
+}
+
+// The engine that plays the bot's moves: lc0 with that rating's weights for a
+// Maia bot, Stockfish at the tier's strength for everything else.
+async function startBotEngine(difficulty: Difficulty): Promise<StockfishEngine> {
+  const level = maiaLevel(difficulty);
+  if (level !== null && !availableMaiaLevels().includes(level)) throw new Error('maia_unavailable');
+  const engine = level !== null ? createMaiaEngine(level) : new StockfishEngine();
+  try {
+    await engine.start();
+    if (level === null) {
+      await engine.setOption('Threads', '1');
+      await engine.setOption('Hash', '32');
+      await applyDifficulty(engine, DIFFICULTY[difficulty as StockfishDifficulty]);
+    }
+    // For lc0 this is also where the weights load.
+    await engine.newGame();
+  } catch (err) {
+    await engine.quit().catch(() => { /* ignore */ });
+    throw err;
+  }
+  return engine;
 }
 
 const TIME_CONTROLS: Record<string, { initial: number; increment: number } | null> = {
@@ -402,7 +433,7 @@ async function handleBotConnection(ws: WebSocket, user: AuthedUser) {
           if (session.analysisEngine) session.analysisEngine.quit().catch(() => { /* ignore */ });
           session = null;
         }
-        const difficulty = (msg.difficulty as Difficulty) ?? 'medium';
+        const difficulty = parseDifficulty(msg.difficulty);
         // From a position: you play the colour you ask for (Game Review: your
         // own, from any move), else the side to move (Lab, "try this move
         // again"). When it isn't your turn, the bot moves first (below).
@@ -416,13 +447,7 @@ async function handleBotConnection(ws: WebSocket, user: AuthedUser) {
         const tcKey = (msg.time_control as string) ?? 'untimed';
         const tc = TIME_CONTROLS[tcKey] ?? null;
 
-        const engine = new StockfishEngine();
-        await engine.start();
-        const conf = DIFFICULTY[difficulty];
-        await engine.setOption('Threads', '1');
-        await engine.setOption('Hash', '32');
-        await applyDifficulty(engine, conf);
-        await engine.newGame();
+        const engine = await startBotEngine(difficulty);
 
         session = {
           kind: 'bot', user,
@@ -481,16 +506,11 @@ async function handleBotConnection(ws: WebSocket, user: AuthedUser) {
           session = null;
         }
 
-        const difficulty = (row.difficulty in DIFFICULTY ? row.difficulty : 'medium') as Difficulty;
+        const difficulty = parseDifficulty(row.difficulty);
         const tcKey = row.time_control;
         const tc = TIME_CONTROLS[tcKey] ?? null;
 
-        const engine = new StockfishEngine();
-        await engine.start();
-        await engine.setOption('Threads', '1');
-        await engine.setOption('Hash', '32');
-        await applyDifficulty(engine, DIFFICULTY[difficulty]);
-        await engine.newGame();
+        const engine = await startBotEngine(difficulty);
 
         // Clocks come back exactly as they were at the last move, and the
         // elapsed wall time is NOT charged. PvP does charge it, because over
@@ -655,19 +675,9 @@ async function handleBotConnection(ws: WebSocket, user: AuthedUser) {
 }
 
 async function playBotMove(ws: WebSocket, session: BotSession) {
-  const conf = DIFFICULTY[session.difficulty];
-  // Strength is now baked in via UCI_LimitStrength/UCI_Elo at session start —
-  // we only pass the search budget here.
-  const timeMod = session.timeControl ? 
-	Math.pow(session.timeControl.initial, .48) : 
-	conf.movetimeMs * 1.28; // give the bot some more time in longer games,
-				// or perhaps simply wait idle until we play the move.
-				// it feels odd if every move by a 'kid' comes faster
-				// than a human can comprehend.
-  const uci = await session.engine.bestMove(session.chess.fen(), {
-    movetimeMs: (conf.movetimeMs * .72) + (Math.random() * timeMod),
-    depth: conf.depth
-  });
+  const uci = isMaiaDifficulty(session.difficulty)
+    ? await maiaBotMove(session)
+    : await stockfishBotMove(session, DIFFICULTY[session.difficulty]);
   if (!uci) return;
   if (session.timeControl) {
     const elapsed = Date.now() - session.lastMoveAt;
@@ -683,6 +693,34 @@ async function playBotMove(ws: WebSocket, session: BotSession) {
   });
   snapshot(session);
   await checkBotGameOver(ws, session);
+}
+
+async function stockfishBotMove(session: BotSession, conf: DifficultyConfig): Promise<string | null> {
+  // Strength is now baked in via UCI_LimitStrength/UCI_Elo at session start —
+  // we only pass the search budget here.
+  const timeMod = session.timeControl ? 
+	Math.pow(session.timeControl.initial, .48) : 
+	conf.movetimeMs * 1.28; // give the bot some more time in longer games,
+				// or perhaps simply wait idle until we play the move.
+				// it feels odd if every move by a 'kid' comes faster
+				// than a human can comprehend.
+  return session.engine.bestMove(session.chess.fen(), {
+    movetimeMs: (conf.movetimeMs * .72) + (Math.random() * timeMod),
+    depth: conf.depth
+  });
+}
+
+// Maia's move is one network evaluation; the pause after it is what makes it
+// feel like a person on the other side. The pause runs on the bot's clock.
+async function maiaBotMove(session: BotSession): Promise<string | null> {
+  const fen = session.chess.fen();
+  const started = Date.now();
+  const uci = await session.engine.bestMove(fen, { nodes: 1 });
+  const pause = maiaMoveDelayMs(session.timeControl, botMoveTimeLeftMs(session)) - (Date.now() - started);
+  if (pause > 0) await sleep(pause);
+  // Resigned, timed out, closed or replaced while we waited: don't move.
+  if (session.saved || !session.engine.isReady() || session.chess.fen() !== fen) return null;
+  return uci;
 }
 
 async function checkBotGameOver(ws: WebSocket, session: BotSession): Promise<boolean> {
@@ -708,8 +746,8 @@ async function endBotGame(ws: WebSocket, session: BotSession, result: '1-0' | '0
   clearLiveBotGame(session.user.id);
 
   const userId = session.user.id;
-  const white = session.userColor === 'white' ? session.user.profile.display_name : `Stockfish (${session.difficulty})`;
-  const black = session.userColor === 'black' ? session.user.profile.display_name : `Stockfish (${session.difficulty})`;
+  const white = session.userColor === 'white' ? session.user.profile.display_name : botOpponentName(session.difficulty);
+  const black = session.userColor === 'black' ? session.user.profile.display_name : botOpponentName(session.difficulty);
 
   session.chess.header('Event', session.startFen ? 'Local game vs bot, from a position' : 'Local game vs bot');
   session.chess.header('White', white);
