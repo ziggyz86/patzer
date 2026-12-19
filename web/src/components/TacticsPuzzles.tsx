@@ -1,16 +1,24 @@
-// Train → Puzzles: tactic puzzles from the Lichess puzzle database (CC0) that
-// ship with Patzer, picked close to your puzzle rating. Like on chess.com: the
-// first try counts — a wrong move or a hint and the puzzle is lost for the
-// rating, but you can still find the rest of the solution.
+// Train → Puzzles: tactic puzzles from the Lichess puzzle database (CC0) —
+// the whole of it once an admin has imported it, else the set that ships with
+// Patzer — picked close to your puzzle rating, easier or harder if you like,
+// of any theme or opening. Like on chess.com: the first try counts — a wrong
+// move or a hint and the puzzle is lost for the rating, but you can still find
+// the rest of the solution.
 //
 // With ?daily=1 (the Home card) it shows the puzzle of the day instead: the
-// same puzzle all day, and a streak of the days in a row you did it.
+// same puzzle for everyone all day, and a streak of the days in a row you did
+// it. ?mode= switches to Puzzle Rush, Puzzle Streak (PuzzleRush.tsx) or the
+// leaderboards (PuzzleLeaderboard.tsx).
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Check, Eye, Flame, Lightbulb, RotateCcw, Trophy, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Eye, Flame, Lightbulb, ListOrdered, RotateCcw, Timer, Trophy, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
 import ChessBoard from './ChessBoard';
+import PuzzleRush from './PuzzleRush';
+import PuzzleLeaderboard from './PuzzleLeaderboard';
+import { openingName, themeName } from '../lib/puzzleNames';
 import { api } from '../api';
 import { useAuth } from '../state/auth';
 import { soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
@@ -28,9 +36,16 @@ interface Stats {
 }
 interface Attempt { rated: boolean; rating_before: number; rating_after: number; streak?: number }
 interface Daily { day: string; puzzle: TacticsPuzzle | null; done: { solved: boolean } | null; streak: number }
+/** What the filters can offer (GET /api/tactics/library). */
+export interface Library { full: boolean; puzzles: number; themes: { name: string; puzzles: number }[]; openings: { name: string; puzzles: number }[] }
 
 const THEMES = ['mate', 'fork', 'pin', 'discovered', 'sacrifice', 'hanging', 'defence', 'endgame'] as const;
-const STATS_KEY = ['tactics-stats'];
+const DIFFICULTIES = ['easier', 'normal', 'harder'] as const;
+type Difficulty = typeof DIFFICULTIES[number];
+const MODES = ['puzzles', 'rush', 'streak', 'leaderboard'] as const;
+type Mode = typeof MODES[number];
+const DIFFICULTY_KEY = 'patzer.puzzles.difficulty';
+export const STATS_KEY = ['tactics-stats'];
 /** The Home card's query — refreshed once the puzzle of the day is done. */
 const DAILY_KEY = ['tactics-daily'];
 
@@ -40,9 +55,22 @@ type Status = 'play' | 'wrong' | 'solved' | 'shown';
 
 export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?: boolean; onLeaveDaily?: () => void }) {
   const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const rawMode = params.get('mode');
+  const mode: Mode = MODES.includes(rawMode as Mode) ? (rawMode as Mode) : 'puzzles';
+  const setMode = (next: Mode) => setParams(next === 'puzzles' ? { tab: 'puzzles' } : { tab: 'puzzles', mode: next }, { replace: true });
   const [theme, setTheme] = useState<string | null>(null);
+  // A Lichess theme from the list, instead of one of the chips.
+  const [tag, setTag] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openingText, setOpeningText] = useState('');
+  const [difficulty, setDifficulty] = useState<Difficulty>(() => {
+    const saved = localStorage.getItem(DIFFICULTY_KEY);
+    return DIFFICULTIES.includes(saved as Difficulty) ? (saved as Difficulty) : 'normal';
+  });
   const [run, setRun] = useState(0);
   const { data: stats } = useQuery({ queryKey: STATS_KEY, queryFn: () => api.get<Stats>('/api/tactics/stats') });
+  const { data: library } = useQuery({ queryKey: ['tactics-library'], queryFn: () => api.get<Library>('/api/tactics/library'), staleTime: 10 * 60_000, enabled: !daily });
   const { data: today } = useQuery({
     queryKey: ['tactics-daily-play', run],
     queryFn: () => api.get<Daily>(`/api/tactics/daily?today=${localDay()}`),
@@ -51,14 +79,31 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+  const query = new URLSearchParams({
+    ...(tag ? { tag } : theme ? { theme } : {}),
+    ...(opening ? { opening } : {}),
+    ...(difficulty !== 'normal' ? { difficulty } : {}),
+  }).toString();
   const { data: next, isLoading, isError } = useQuery({
-    queryKey: ['tactics-next', theme, run],
-    queryFn: () => api.get<{ puzzle: TacticsPuzzle | null }>(`/api/tactics/next${theme ? `?theme=${theme}` : ''}`),
-    enabled: !daily,
+    queryKey: ['tactics-next', query, run],
+    queryFn: () => api.get<{ puzzle: TacticsPuzzle | null }>(`/api/tactics/next${query ? `?${query}` : ''}`),
+    enabled: !daily && mode === 'puzzles',
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
+  // The opening box takes the readable name; the server wants the tag.
+  const openingByName = useMemo(() => new Map((library?.openings ?? []).map((o) => [openingName(o.name), o.name])), [library]);
+  function pickOpening(text: string) {
+    setOpeningText(text);
+    const found = text.trim() === '' ? null : openingByName.get(text.trim()) ?? null;
+    if (found !== opening && (found || text.trim() === '')) { setOpening(found); setRun((r) => r + 1); }
+  }
+  function pickDifficulty(d: Difficulty) {
+    localStorage.setItem(DIFFICULTY_KEY, d);
+    setDifficulty(d);
+    setRun((r) => r + 1);
+  }
   const data = daily ? today : next;
   const loading = daily ? !today : isLoading;
 
@@ -85,14 +130,79 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
       </div>
     );
   }
+  if (daily) return <div className="card p-10 text-center text-sm text-chesscom-500">{t('common.loading')}</div>;
 
+  const modeTabs = (
+    <div role="tablist" className="flex flex-wrap gap-1 border-b border-chesscom-200 dark:border-chesscom-700">
+      {MODES.map((m) => {
+        const Icon = { puzzles: Zap, rush: Timer, streak: Flame, leaderboard: ListOrdered }[m];
+        return (
+          <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`tab-pill flex items-center gap-1.5 ${mode === m ? 'is-active' : ''}`}>
+            <Icon className="h-4 w-4" /> {t(`train.puzzles.modes.${m}`)}
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (mode === 'rush' || mode === 'streak') return <div className="space-y-3">{modeTabs}<PuzzleRush kind={mode} /></div>;
+  if (mode === 'leaderboard') return <div className="space-y-3">{modeTabs}<PuzzleLeaderboard /></div>;
+
+  const themes = library?.themes ?? [];
   return (
     <div className="space-y-3">
+      {modeTabs}
       <div className="flex flex-wrap items-center gap-1.5">
-        <ThemeChip active={theme === null} onClick={() => { setTheme(null); setRun((r) => r + 1); }} label={t('train.puzzles.themes.all')} />
+        <ThemeChip active={theme === null && tag === null} onClick={() => { setTheme(null); setTag(null); setRun((r) => r + 1); }} label={t('train.puzzles.themes.all')} />
         {THEMES.map((th) => (
-          <ThemeChip key={th} active={theme === th} onClick={() => { setTheme(th); setRun((r) => r + 1); }} label={t(`train.puzzles.themes.${th}`)} />
+          <ThemeChip key={th} active={tag === null && theme === th} onClick={() => { setTheme(th); setTag(null); setRun((r) => r + 1); }} label={t(`train.puzzles.themes.${th}`)} />
         ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div role="group" aria-label={t('train.puzzles.difficulty.label')} className="flex overflow-hidden rounded-lg border border-chesscom-200 dark:border-chesscom-700">
+          {DIFFICULTIES.map((d) => (
+            <button
+              key={d}
+              onClick={() => pickDifficulty(d)}
+              aria-pressed={difficulty === d}
+              className={`px-3 py-1.5 ${difficulty === d ? 'bg-board-dark/15 font-semibold text-chesscom-900 dark:text-chesscom-100' : 'text-chesscom-600 hover:bg-chesscom-100 dark:text-chesscom-300 dark:hover:bg-chesscom-700/40'}`}
+            >
+              {t(`train.puzzles.difficulty.${d}`)}
+            </button>
+          ))}
+        </div>
+        {themes.length > 0 && (
+          <select
+            className="input w-auto py-1.5 text-xs"
+            aria-label={t('train.puzzles.filters.theme')}
+            value={tag ?? ''}
+            onChange={(e) => { setTag(e.target.value || null); setRun((r) => r + 1); }}
+          >
+            <option value="">{t('train.puzzles.filters.anyTheme')}</option>
+            {themes.map((th) => ({ ...th, label: themeName(t, th.name) })).sort((a, b) => a.label.localeCompare(b.label)).map((th) => (
+              <option key={th.name} value={th.name}>{th.label}</option>
+            ))}
+          </select>
+        )}
+        {library?.full && (
+          <>
+            <input
+              className="input w-64 max-w-full py-1.5 text-xs"
+              list="puzzle-openings"
+              aria-label={t('train.puzzles.filters.opening')}
+              placeholder={t('train.puzzles.filters.openingPlaceholder')}
+              value={openingText}
+              onChange={(e) => pickOpening(e.target.value)}
+            />
+            <datalist id="puzzle-openings">
+              {library.openings.map((o) => <option key={o.name} value={openingName(o.name)} />)}
+            </datalist>
+          </>
+        )}
+        {(tag || opening) && (
+          <button onClick={() => { setTag(null); setOpening(null); setOpeningText(''); setRun((r) => r + 1); }} className="text-chesscom-500 underline-offset-2 hover:underline">
+            {t('train.puzzles.filters.clear')}
+          </button>
+        )}
       </div>
 
       {loading && <div className="card p-10 text-center text-sm text-chesscom-500">{t('common.loading')}</div>}
@@ -100,8 +210,12 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
       {data && !data.puzzle && (
         <div className="card flex flex-col items-center gap-2 p-10 text-center">
           <Trophy className="h-8 w-8 text-gold-500" />
-          <div className="text-base font-semibold">{t('train.puzzles.allDone')}</div>
-          {theme && <button onClick={() => setTheme(null)} className="btn-secondary mt-2 text-sm">{t('train.puzzles.themes.all')}</button>}
+          <div className="text-base font-semibold">{theme || tag || opening ? t('train.puzzles.filters.noneLeft') : t('train.puzzles.allDone')}</div>
+          {(theme || tag || opening) && (
+            <button onClick={() => { setTheme(null); setTag(null); setOpening(null); setOpeningText(''); setRun((r) => r + 1); }} className="btn-secondary mt-2 text-sm">
+              {t('train.puzzles.filters.clear')}
+            </button>
+          )}
         </div>
       )}
       {data?.puzzle && (
@@ -309,6 +423,11 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
           )}
         </div>
 
+        {finished && puzzle.openings && puzzle.openings.length > 0 && (
+          <div className="card flex items-center gap-1.5 p-3 text-xs text-chesscom-500">
+            <BookOpen className="h-3.5 w-3.5 shrink-0" /> {openingName(puzzle.openings.at(-1)!)}
+          </div>
+        )}
         <div className="card flex items-center justify-between p-3 text-xs text-chesscom-500">
           <span className="flex items-center gap-1.5"><Zap className="h-3.5 w-3.5 text-gold-600" /> {t('train.puzzles.puzzleRating', { rating: puzzle.rating })}</span>
           {finished && (

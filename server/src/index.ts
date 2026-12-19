@@ -9,6 +9,7 @@ import setupRoutes from './routes/setup.js';
 import authRoutes from './routes/auth.js';
 import settingsRoutes from './routes/settings.js';
 import adminRoutes from './routes/admin.js';
+import puzzleLibraryRoutes from './routes/puzzleLibrary.js';
 import gamesRoutes from './routes/games.js';
 import analyzeRoutes from './routes/analyze.js';
 import coachRoutes from './routes/coach.js';
@@ -29,6 +30,7 @@ import achievementsRoutes from './routes/achievements.js';
 import pushRoutes from './routes/push.js';
 import pvpRoutes from './routes/pvp.js';
 import { startChessComSync } from './autoImport.js';
+import { startPuzzleAutoRefresh } from './puzzleRefresh.js';
 import { terminateAllActiveEngines } from './chess/stockfish.js';
 import learnRoutes from './routes/learn.js';
 import { attachPlayWebSocket, startCorrespondenceSweep } from './ws/play.js';
@@ -99,6 +101,7 @@ app.route('/api/meta', metaRoutes);
 app.route('/api/setup', setupRoutes);
 app.route('/api/auth', authRoutes);
 app.route('/api/settings', settingsRoutes);
+app.route('/api/admin/puzzles', puzzleLibraryRoutes);
 app.route('/api/admin', adminRoutes);
 app.route('/api/games', gamesRoutes);
 // Game Review (AI prose) lives under /api/games/:id/review — mount the review
@@ -186,6 +189,9 @@ startCorrespondenceSweep();
 // Background Chess.com auto-import (and the analysis/review of the imported
 // games). Idempotent — safe to run alongside the manual Import button.
 startChessComSync();
+
+// The monthly refresh of the full puzzle library, when it is on.
+startPuzzleAutoRefresh();
 
 // Shutdown. Stockfish children are not part of this process's own exit, so a
 // plain SIGTERM (`docker stop`, a `tsx watch` reload) used to leave them behind

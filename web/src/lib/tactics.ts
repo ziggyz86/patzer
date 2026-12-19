@@ -10,6 +10,8 @@ export interface TacticsPuzzle {
   moves: string[];
   rating: number;
   themes: string[];
+  /** Lichess opening tags, family first (full puzzle library only). */
+  openings?: string[];
 }
 
 function play(chess: Chess, uci: string) {

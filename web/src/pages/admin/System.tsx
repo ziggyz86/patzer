@@ -3,6 +3,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { CheckCircle2, AlertCircle, Save, Sparkles, Cpu, Loader2, FlaskConical, Mail, UserPlus, Send } from 'lucide-react';
 import { api } from '../../api';
 import LlmUsage from './LlmUsage';
+import PuzzleLibrary from './PuzzleLibrary';
 
 interface SysSettings {
   llm_provider?: 'ollama' | 'vllm' | 'deepseek' | 'lmstudio' | 'gemini' | 'openrouter';
@@ -558,6 +559,8 @@ export default function AdminSystem() {
       </section>
 
       <LlmUsage />
+
+      <PuzzleLibrary />
 
       <section className="card overflow-hidden">
         <div className="flex items-center gap-3 border-b border-ink-100 bg-ink-50/60 px-5 py-3 dark:border-ink-700 dark:bg-ink-900/40">

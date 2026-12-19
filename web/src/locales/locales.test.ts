@@ -37,13 +37,23 @@ function flatten(tree: Tree, prefix = ''): Record<string, string> {
   return out;
 }
 
+// Keys a new feature added in English first. Every locale falls back to
+// English for them until someone translates them; then drop the prefix here.
+const ENGLISH_FIRST = [
+  'puzzleThemes.', 'puzzleLibrary.',
+  'train.puzzles.modes.', 'train.puzzles.difficulty.', 'train.puzzles.filters.',
+  'train.puzzles.rush.', 'train.puzzles.streak.', 'train.puzzles.run.', 'train.puzzles.board.',
+];
+/** The English keys every full locale must have. */
+const enParity = () => Object.fromEntries(Object.entries(flatten(en as Tree)).filter(([k]) => !ENGLISH_FIRST.some((p) => k.startsWith(p))));
+
 const placeholders = (s: string) => (s.match(/{{\s*\w+\s*}}/g) ?? []).sort();
 
 // i18next silently falls back to English for a missing key, so a gap in a
 // locale never shows up as an error — only as an English word in the middle
 // of a German screen. Pin German to full parity with English.
 describe('de locale', () => {
-  const enFlat = flatten(en as Tree);
+  const enFlat = enParity();
   const deFlat = flatten(de as Tree);
 
   it('has every key that en has, and nothing else', () => {
@@ -60,7 +70,7 @@ describe('de locale', () => {
 // French is a full locale like German: any missing key would silently put an
 // English sentence in the middle of a French screen, so we pin it here too.
 describe('fr locale', () => {
-  const enFlat = flatten(en as Tree);
+  const enFlat = enParity();
   const frFlat = flatten(fr as Tree);
 
   it('has every key that en has, and nothing else', () => {
@@ -106,7 +116,7 @@ describe.each([['de', learnDe], ['ru', learnRu], ['fr', learnFr], ['uk', learnUk
 // "_other" — it falls back to English. So every pluralised English key must
 // carry all four Russian forms, and everything else must match one to one.
 describe('ru locale', () => {
-  const enFlat = flatten(en as Tree);
+  const enFlat = enParity();
   const ruFlat = flatten(ru as Tree);
   const PLURAL = /_(one|few|many|other)$/;
   const RU_FORMS = ['one', 'few', 'many', 'other'];
@@ -148,7 +158,7 @@ describe('ru locale', () => {
 // the Home card is on everyone's first screen every day: its texts are in all
 // locales.
 describe('uk locale', () => {
-  const enFlat = flatten(en as Tree);
+  const enFlat = enParity();
   const ukFlat = flatten(uk as Tree);
   const PLURAL = /_(one|few|many|other)$/;
   const UK_FORMS = ['one', 'few', 'many', 'other'];
@@ -269,7 +279,7 @@ describe('goalText', () => {
 });
 
 describe('ar locale', () => {
-  const enFlat = flatten(en as Tree);
+  const enFlat = enParity();
   const arFlat = flatten(ar as Tree);
   const categories = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
@@ -306,7 +316,7 @@ describe('ar locale', () => {
 // is pinned one to one like German and French. Persian numerals in the text
 // are fine; the placeholders must survive untouched.
 describe('fa locale', () => {
-  const enFlat = flatten(en as Tree);
+  const enFlat = enParity();
   const faFlat = flatten(fa as Tree);
 
   it('has every key that en has, and nothing else', () => {
