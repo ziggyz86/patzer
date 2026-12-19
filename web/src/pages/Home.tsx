@@ -265,7 +265,7 @@ interface DailyPuzzle {
   streak: number;
 }
 
-/** The puzzle of the day: one puzzle near your rating, the same all day, and
+/** The puzzle of the day: one puzzle, the same for everyone all day, and
  *  how many days in a row you've done it (server/src/chess/tactics.ts). */
 function DailyPuzzleTile() {
   const { t } = useTranslation();

@@ -1,8 +1,9 @@
 // Tactic puzzles — the "Puzzles" tab of the Train page. Unlike the Tactic
 // Trainer (puzzles from your own mistakes, routes/train.ts) these are puzzles
-// from the Lichess puzzle database (CC0) that ship with Patzer: a few thousand
-// popular, often-played ones spread over the whole rating range
-// (chess/tacticsSet.json, made by scripts/build-tactics-set.mjs — see there).
+// from the Lichess puzzle database (CC0): the whole of it once an admin has
+// imported it (chess/puzzleLibrary.ts), otherwise the few thousand popular,
+// often-played ones that ship with Patzer (chess/tacticsSet.json, made by
+// scripts/build-tactics-set.mjs — see there).
 //
 // Each profile has a puzzle rating (Glicko-1, the same maths as the game
 // ratings). A puzzle counts as a game against its own Lichess rating; only the
@@ -11,6 +12,7 @@
 
 import { db } from '../db.js';
 import { GLICKO_DEFAULTS, PROVISIONAL_RD_THRESHOLD, inflateRd, updateGlicko } from './glicko.js';
+import { libraryInfo, libraryPuzzle, pickFromLibrary } from './puzzleLibrary.js';
 import TACTICS_SET from './tacticsSet.json' with { type: 'json' };
 
 export interface TacticsPuzzle {
@@ -22,6 +24,8 @@ export interface TacticsPuzzle {
   moves: string[];
   rating: number;
   themes: string[];
+  /** Lichess opening tags (full library only). */
+  openings?: string[];
 }
 
 /** The theme filters the page offers, each a set of Lichess theme tags. */
@@ -35,6 +39,19 @@ export const THEME_FILTERS: Record<string, string[]> = {
   defence: ['defensiveMove'],
   endgame: ['endgame'],
 };
+
+/** How far "easier" and "harder" move the puzzles from your rating. */
+export const DIFFICULTY_OFFSET = { easier: -300, normal: 0, harder: 300 } as const;
+export type Difficulty = keyof typeof DIFFICULTY_OFFSET;
+
+/** What the Puzzles tab asks for. `theme` is one of THEME_FILTERS, `tag` any
+ *  Lichess theme, `opening` a Lichess opening tag (full library only). */
+export interface PuzzleFilter {
+  theme?: string | null;
+  tag?: string | null;
+  opening?: string | null;
+  difficulty?: Difficulty;
+}
 
 /** A puzzle's rating is well known after thousands of plays. */
 const PUZZLE_RD = 80;
@@ -51,8 +68,60 @@ export function allPuzzles(): TacticsPuzzle[] {
   return cache;
 }
 
-function puzzleById(id: string): TacticsPuzzle | undefined {
-  return allPuzzles().find((p) => p.id === id);
+/** A puzzle by its Lichess id: from the library, the bundled set, or a past
+ *  puzzle of the day (kept whole, so it outlives a library refresh). */
+export function puzzleById(id: string): TacticsPuzzle | undefined {
+  const found = libraryPuzzle(id) ?? allPuzzles().find((p) => p.id === id);
+  if (found) return found;
+  const daily = db.prepare('SELECT puzzle FROM daily_puzzles WHERE puzzle_id = ?').get(id) as { puzzle: string } | undefined;
+  return daily ? JSON.parse(daily.puzzle) as TacticsPuzzle : undefined;
+}
+
+/** Has this profile seen the puzzle — on the Puzzles tab or in a Rush or Streak? */
+export function seenBy(userId: number): (id: string) => boolean {
+  const stmt = db.prepare(`SELECT 1 FROM tactics_attempts WHERE user_id = @user AND puzzle_id = @id
+    UNION ALL SELECT 1 FROM tactics_run_puzzles WHERE user_id = @user AND puzzle_id = @id LIMIT 1`);
+  return (id) => stmt.get({ user: userId, id }) !== undefined;
+}
+
+export interface PickOptions {
+  themes: string[] | null;
+  opening: string | null;
+  target: number;
+  skip: (id: string) => boolean;
+  rng: () => number;
+  /** Prefer lines of at most this many moves. */
+  maxMoves?: number;
+  /** First look this far either side of `target`. */
+  window?: number;
+}
+
+/** A puzzle near `target`: from the library when there is one, otherwise
+ *  from the bundled set — a random one of those within the smallest window
+ *  that has any. Null when none is left. */
+export function pickPuzzle(o: PickOptions): TacticsPuzzle | null {
+  const window = o.window ?? 75;
+  const fromLibrary = pickFromLibrary({ ...o, window });
+  if (fromLibrary !== undefined) return fromLibrary;
+  // The bundled set has no opening tags.
+  if (o.opening) return null;
+  const tags = o.themes;
+  const pool = allPuzzles().filter((p) => !tags || p.themes.some((t) => tags.includes(t)));
+  // `skip` is a query per puzzle: ask it only of the ones near enough.
+  const seen = new Set<string>();
+  for (let w = window; ; w *= 2) {
+    const near = pool.filter((p) => Math.abs(p.rating - o.target) <= w && !seen.has(p.id));
+    for (const p of near) if (o.skip(p.id)) seen.add(p.id);
+    const fresh = near.filter((p) => !seen.has(p.id));
+    if (fresh.length === 0) {
+      // The window already holds the whole set: nothing left.
+      if (pool.every((p) => Math.abs(p.rating - o.target) <= w)) return null;
+      continue;
+    }
+    const short = o.maxMoves ? fresh.filter((p) => p.moves.length <= o.maxMoves!) : [];
+    const from = short.length > 0 ? short : fresh;
+    return from[Math.floor(o.rng() * from.length)]!;
+  }
 }
 
 interface RatingRow { rating: number; rd: number; best: number; updated_at: string }
@@ -66,31 +135,39 @@ export function ratingOf(userId: number, now = Date.now()): { rating: number; rd
   return { rating: row.rating, rd: inflateRd(row.rd, Math.floor(days)), best: row.best };
 }
 
-/** The next puzzle for you: one you haven't tried, as close to your rating as
- *  possible (a random one of those within the smallest window that has any),
- *  optionally only of one theme. Null once you've tried every one. */
-export function nextPuzzle(userId: number, theme: string | null, rng = Math.random): TacticsPuzzle | null {
-  const tried = new Set((db.prepare('SELECT puzzle_id FROM tactics_attempts WHERE user_id = ?').all(userId) as { puzzle_id: string }[])
-    .map((r) => r.puzzle_id));
-  const tags = theme ? THEME_FILTERS[theme] : null;
-  const pool = allPuzzles().filter((p) => !tried.has(p.id) && (!tags || p.themes.some((t) => tags.includes(t))));
-  if (pool.length === 0) return null;
+/** The Lichess themes a filter stands for: `tag` itself, or a THEME_FILTERS
+ *  group; null for all puzzles. */
+export function themesOf(filter: PuzzleFilter): string[] | null {
+  if (filter.tag) return [filter.tag];
+  return filter.theme ? THEME_FILTERS[filter.theme] ?? null : null;
+}
+
+/** The next puzzle for you: one you haven't seen, as close to your rating
+ *  (moved by the difficulty) as possible, optionally of one theme or opening.
+ *  Null once you've seen every one. */
+export function nextPuzzle(userId: number, filter: PuzzleFilter = {}, rng = Math.random): TacticsPuzzle | null {
   const { rating } = ratingOf(userId);
-  for (let window = 75; ; window *= 2) {
-    const near = pool.filter((p) => Math.abs(p.rating - rating) <= window);
-    if (near.length > 0) return near[Math.floor(rng() * near.length)]!;
-  }
+  return pickPuzzle({
+    themes: themesOf(filter),
+    opening: filter.opening ?? null,
+    target: rating + DIFFICULTY_OFFSET[filter.difficulty ?? 'normal'],
+    skip: seenBy(userId),
+    rng,
+  });
 }
 
 // ---- The puzzle of the day ----
 //
-// One puzzle a day on the Home card, near your rating, and a streak: the days
-// in a row you did it. Deliberately plain — a counter, no badges.
+// One puzzle a day on the Home card, the same for everyone on this server, and
+// a streak: the days in a row you did it. Deliberately plain — a counter, no
+// badges.
 //
-// The pick must not move during the day, so it only looks at what was true
-// before the day began: your rating after your last puzzle before today, and
-// the puzzles you had tried by then. Among those the same window search as
-// `nextPuzzle`, but the "random" choice comes from the date.
+// The first request of a day picks it (a "random" choice seeded by the date,
+// of medium difficulty, never an earlier day's) and stores it whole, so it
+// cannot move during the day — not even when the library is refreshed.
+
+/** The rating the puzzle of the day is picked around. */
+const DAILY_RATING = 1500;
 
 /** A small deterministic generator (mulberry32) seeded from a string. */
 function seeded(seed: string): () => number {
@@ -109,24 +186,19 @@ export function dayBefore(day: string): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Your puzzle of the day for `day` (the browser's calendar day). Null only
- *  when you have tried every puzzle in the set. */
-export function dailyPuzzle(userId: number, day: string): TacticsPuzzle | null {
-  const done = db.prepare('SELECT puzzle_id FROM tactics_attempts WHERE user_id = ? AND daily_on = ?').get(userId, day) as { puzzle_id: string } | undefined;
-  if (done) return puzzleById(done.puzzle_id) ?? null;
-  // `created_at` is UTC; the browser's day can be a few hours off, which only
-  // decides which side of midnight an attempt counts — never mid-day.
-  const before = (db.prepare('SELECT puzzle_id, rating_after FROM tactics_attempts WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC')
-    .all(userId, day) as { puzzle_id: string; rating_after: number }[]);
-  const tried = new Set(before.map((r) => r.puzzle_id));
-  const rating = before[0]?.rating_after ?? GLICKO_DEFAULTS.rating;
-  const pool = allPuzzles().filter((p) => !tried.has(p.id));
-  if (pool.length === 0) return null;
-  const rng = seeded(day);
-  for (let window = 75; ; window *= 2) {
-    const near = pool.filter((p) => Math.abs(p.rating - rating) <= window);
-    if (near.length > 0) return near[Math.floor(rng() * near.length)]!;
+/** The puzzle of the day for `day` (the browser's calendar day). Null only
+ *  when there is no puzzle left that wasn't one before. */
+export function dailyPuzzle(day: string): TacticsPuzzle | null {
+  const get = db.prepare('SELECT puzzle FROM daily_puzzles WHERE day = ?');
+  let row = get.get(day) as { puzzle: string } | undefined;
+  if (!row) {
+    const used = db.prepare('SELECT 1 FROM daily_puzzles WHERE puzzle_id = ?');
+    const p = pickPuzzle({ themes: null, opening: null, target: DAILY_RATING, window: 150, skip: (id) => used.get(id) !== undefined, rng: seeded(day) });
+    if (!p) return null;
+    db.prepare('INSERT OR IGNORE INTO daily_puzzles (day, puzzle_id, puzzle) VALUES (?, ?, ?)').run(day, p.id, JSON.stringify(p));
+    row = get.get(day) as { puzzle: string };
   }
+  return JSON.parse(row.puzzle) as TacticsPuzzle;
 }
 
 /** How you did today's puzzle, or null while it's still to do. */
@@ -159,7 +231,7 @@ export interface AttemptResult {
 export function recordAttempt(userId: number, puzzleId: string, solved: boolean, daily: string | null = null): AttemptResult | null {
   const puzzle = puzzleById(puzzleId);
   if (!puzzle) return null;
-  const dailyOn = daily && dailyPuzzle(userId, daily)?.id === puzzleId ? daily : null;
+  const dailyOn = daily && dailyPuzzle(daily)?.id === puzzleId ? daily : null;
   const before = ratingOf(userId);
   const known = db.prepare('SELECT 1 FROM tactics_attempts WHERE user_id = ? AND puzzle_id = ?').get(userId, puzzleId);
   if (known) {
@@ -208,6 +280,6 @@ export function statsOf(userId: number): TacticsStats {
     played: counts.played,
     solved: counts.solved,
     recent: recent.map((x) => ({ solved: x.solved === 1, rating: Math.round(x.rating_after) })),
-    total: allPuzzles().length,
+    total: libraryInfo()?.pool ?? allPuzzles().length,
   };
 }

@@ -68,12 +68,12 @@ describe('the puzzle set', () => {
 describe('picking and rating', () => {
   it('starts you at 1200 and picks a puzzle close to it', () => {
     expect(tactics.statsOf(1)).toMatchObject({ rating: 1200, provisional: true, played: 0, solved: 0 });
-    const p = tactics.nextPuzzle(1, null, () => 0)!;
+    const p = tactics.nextPuzzle(1, {}, () => 0)!;
     expect(Math.abs(p.rating - 1200)).toBeLessThanOrEqual(75);
   });
 
   it('only picks puzzles of the chosen theme', () => {
-    const p = tactics.nextPuzzle(1, 'fork', () => 0.5)!;
+    const p = tactics.nextPuzzle(1, { theme: 'fork' }, () => 0.5)!;
     expect(p.themes).toContain('fork');
   });
 
@@ -95,7 +95,17 @@ describe('picking and rating', () => {
 
   it('never gives you a puzzle you already tried', () => {
     const tried = new Set((db.prepare('SELECT puzzle_id FROM tactics_attempts WHERE user_id = 1').all() as { puzzle_id: string }[]).map((r) => r.puzzle_id));
-    for (let i = 0; i < 20; i++) expect(tried.has(tactics.nextPuzzle(1, null, () => i / 20)!.id)).toBe(false);
+    for (let i = 0; i < 20; i++) expect(tried.has(tactics.nextPuzzle(1, {}, () => i / 20)!.id)).toBe(false);
+  });
+
+  it('moves the pick with the difficulty, and filters by any Lichess theme', () => {
+    const easier = tactics.nextPuzzle(2, { difficulty: 'easier' }, () => 0)!;
+    const harder = tactics.nextPuzzle(2, { difficulty: 'harder' }, () => 0)!;
+    expect(Math.abs(easier.rating - 900)).toBeLessThanOrEqual(75);
+    expect(Math.abs(harder.rating - 1500)).toBeLessThanOrEqual(75);
+    expect(tactics.nextPuzzle(2, { tag: 'skewer' }, () => 0.5)!.themes).toContain('skewer');
+    // The bundled set has no openings.
+    expect(tactics.nextPuzzle(2, { opening: 'Sicilian_Defense' })).toBeNull();
   });
 
   it('refuses a puzzle that does not exist', () => {
@@ -110,23 +120,27 @@ describe('the puzzle of the day', () => {
     db.prepare(`INSERT INTO users (id, username, password_hash, role) VALUES (3, 'daily', 'x', 'user'), (4, 'daily2', 'x', 'user')`).run();
   });
 
-  it('is the same puzzle all day, even after other puzzles move your rating', () => {
-    const first = tactics.dailyPuzzle(3, today)!;
+  it('is the same puzzle for everyone, all day', () => {
+    const first = tactics.dailyPuzzle(today)!;
     expect(first).not.toBeNull();
-    expect(Math.abs(first.rating - 1200)).toBeLessThanOrEqual(150);
-    // Solve a few on the Puzzles tab today: the pick only looks at yesterday.
-    for (let i = 0; i < 3; i++) tactics.recordAttempt(3, tactics.nextPuzzle(3, null)!.id, true);
-    expect(tactics.dailyPuzzle(3, today)!.id).toBe(first.id);
+    expect(Math.abs(first.rating - 1500)).toBeLessThanOrEqual(150);
+    // Solving others moves your rating, not the puzzle of the day.
+    for (let i = 0; i < 3; i++) tactics.recordAttempt(3, tactics.nextPuzzle(3)!.id, true);
+    expect(tactics.dailyPuzzle(today)!.id).toBe(first.id);
     expect(tactics.dailyDone(3, today)).toBeNull();
+    // Kept whole, so it is still there when the puzzles it came from change.
+    const kept = db.prepare('SELECT puzzle FROM daily_puzzles WHERE day = ?').get(today) as { puzzle: string };
+    expect(JSON.parse(kept.puzzle)).toEqual(first);
   });
 
-  it('is a different puzzle on another day', () => {
-    expect(tactics.dailyPuzzle(3, '2026-10-08')!.id).not.toBe(tactics.dailyPuzzle(3, today)!.id);
+  it('is a different puzzle on another day, never an earlier day\'s', () => {
+    const days = ['2026-10-08', '2026-10-09', '2026-10-10'].map((d) => tactics.dailyPuzzle(d)!.id);
+    expect(new Set([...days, tactics.dailyPuzzle(today)!.id]).size).toBe(4);
   });
 
   it('counts only when it really is the day\'s puzzle', () => {
-    const other = tactics.nextPuzzle(4, null)!;
-    const daily = tactics.dailyPuzzle(4, today)!;
+    const other = tactics.nextPuzzle(4)!;
+    const daily = tactics.dailyPuzzle(today)!;
     if (other.id !== daily.id) {
       tactics.recordAttempt(4, other.id, true, today);
       expect(tactics.dailyDone(4, today)).toBeNull();
@@ -137,7 +151,7 @@ describe('the puzzle of the day', () => {
   });
 
   it('still counts a puzzle you already tried earlier today', () => {
-    const daily = tactics.dailyPuzzle(3, today)!;
+    const daily = tactics.dailyPuzzle(today)!;
     tactics.recordAttempt(3, daily.id, true);           // on the Puzzles tab first
     expect(tactics.dailyDone(3, today)).toBeNull();
     const r = tactics.recordAttempt(3, daily.id, false, today)!;

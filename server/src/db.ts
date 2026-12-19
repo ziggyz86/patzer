@@ -291,6 +291,35 @@ db.exec(`CREATE TABLE IF NOT EXISTS tactics_ratings (
   best REAL NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 )`);
+// The puzzle of the day, the same for everyone: picked by the first request of
+// the day and kept whole, so a library refresh can't change it mid-day.
+db.exec(`CREATE TABLE IF NOT EXISTS daily_puzzles (
+  day TEXT PRIMARY KEY,
+  puzzle_id TEXT NOT NULL UNIQUE,
+  puzzle TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
+// Puzzle Rush (3 or 5 minutes, three misses) and Puzzle Streak (one miss):
+// one row per run, and the puzzles it served. `current` is the puzzle being
+// solved; NULL once the run is over. Runs don't touch the puzzle rating.
+db.exec(`CREATE TABLE IF NOT EXISTS tactics_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL CHECK(mode IN ('rush3', 'rush5', 'streak')),
+  score INTEGER NOT NULL DEFAULT 0,
+  strikes INTEGER NOT NULL DEFAULT 0,
+  current TEXT,
+  started_ms INTEGER NOT NULL,
+  ended_at TEXT
+)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tactics_runs_best ON tactics_runs(mode, user_id, score DESC)`);
+db.exec(`CREATE TABLE IF NOT EXISTS tactics_run_puzzles (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  puzzle_id TEXT NOT NULL,
+  run_id INTEGER NOT NULL REFERENCES tactics_runs(id) ON DELETE CASCADE,
+  solved INTEGER CHECK(solved IN (0, 1)),
+  PRIMARY KEY (user_id, puzzle_id)
+)`);
 
 // v7.0.0 — Improvement Plan goals. Each goal is a one-week target with a kind
 // (puzzles_solve / opening_play / review_games / accuracy / win_streak), a
