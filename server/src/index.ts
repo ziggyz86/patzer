@@ -26,10 +26,12 @@ import tacticsRoutes from './routes/tactics.js';
 import openingsRoutes from './routes/openings.js';
 import planRoutes from './routes/plan.js';
 import achievementsRoutes from './routes/achievements.js';
+import pushRoutes from './routes/push.js';
+import pvpRoutes from './routes/pvp.js';
 import { startChessComSync } from './autoImport.js';
 import { terminateAllActiveEngines } from './chess/stockfish.js';
 import learnRoutes from './routes/learn.js';
-import { attachPlayWebSocket } from './ws/play.js';
+import { attachPlayWebSocket, startCorrespondenceSweep } from './ws/play.js';
 import { attachLobbyWebSocket } from './ws/lobby.js';
 import { prepareSsoOnlyFirstRun, warnIfNoPublicBaseUrl } from './auth/oidc.js';
 import { seedAdminFromEnv } from './auth/adminSeed.js';
@@ -117,6 +119,8 @@ app.route('/api/openings', openingsRoutes);
 app.route('/api/plan', planRoutes);
 app.route('/api/achievements', achievementsRoutes);
 app.route('/api/learn', learnRoutes);
+app.route('/api/push', pushRoutes);
+app.route('/api/pvp', pvpRoutes);
 
 // In production, serve the built web app
 import { existsSync, readFileSync } from 'node:fs';
@@ -135,7 +139,12 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
   '.wav': 'audio/wav',
+  '.webmanifest': 'application/manifest+json',
 };
+
+// Revalidated on every load: the browser checks the service worker for
+// updates on its own schedule, and a cached copy would pin an old one.
+const NO_CACHE = new Set(['/sw.js', '/manifest.webmanifest']);
 
 if (existsSync(WEB_DIST)) {
   app.get('*', (c) => {
@@ -149,6 +158,7 @@ if (existsSync(WEB_DIST)) {
     const ext = extname(path);
     const mime = MIME[ext] ?? 'application/octet-stream';
     const body = readFileSync(abs);
+    if (NO_CACHE.has(path)) return c.body(body, 200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
     return c.body(body, 200, { 'Content-Type': mime });
   });
 }
@@ -170,6 +180,8 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
 
 attachPlayWebSocket(server as unknown as Server);
 attachLobbyWebSocket(server as unknown as Server);
+// Correspondence deadlines: timeouts and reminders with nobody connected.
+startCorrespondenceSweep();
 
 // Background Chess.com auto-import (and the analysis/review of the imported
 // games). Idempotent — safe to run alongside the manual Import button.

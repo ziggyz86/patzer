@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '../api';
+import { useOngoingGames } from './games';
+import { isCorrespondence } from '../lib/correspondence';
 
 export interface LobbyUser {
   id: number;
@@ -57,7 +59,13 @@ export const useLobby = create<LobbyState>((set, get) => ({
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${location.host}/ws/lobby`);
     set({ ws });
+    // The server skips a push while a page of ours is in front of the user.
+    const reportVisibility = () => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible' }));
+    };
     ws.onopen = () => {
+      reportVisibility();
+      document.addEventListener('visibilitychange', reportVisibility);
       void get().refreshUsers();
       void get().refreshChallenges();
     };
@@ -71,8 +79,13 @@ export const useLobby = create<LobbyState>((set, get) => ({
       } else if (msg.type === 'challenge_received') {
         set((s) => ({ incoming: [msg.challenge as Challenge, ...s.incoming.filter((c) => c.id !== (msg.challenge as Challenge).id)] }));
       } else if (msg.type === 'challenge_accepted') {
-        set({ pendingAcceptedNav: msg as unknown as AcceptedNav });
+        // A live game starts now, so go there. A correspondence game may be
+        // accepted hours later: it shows up in Your games instead.
+        if (isCorrespondence((msg as { time_control?: string }).time_control)) void useOngoingGames.getState().refresh();
+        else set({ pendingAcceptedNav: msg as unknown as AcceptedNav });
         set((s) => ({ outgoing: s.outgoing.filter((c) => c.id !== (msg as { challenge_id: number }).challenge_id) }));
+      } else if (msg.type === 'games_changed') {
+        void useOngoingGames.getState().refresh();
       } else if (msg.type === 'challenge_declined') {
         set((s) => ({ outgoing: s.outgoing.filter((c) => c.id !== (msg as { challenge_id: number }).challenge_id) }));
       } else if (msg.type === 'challenge_cancelled') {
@@ -80,6 +93,7 @@ export const useLobby = create<LobbyState>((set, get) => ({
       }
     };
     ws.onclose = () => {
+      document.removeEventListener('visibilitychange', reportVisibility);
       set({ ws: null, online: new Set() });
       // Auto-reconnect with backoff
       setTimeout(() => {

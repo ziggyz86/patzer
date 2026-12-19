@@ -2,21 +2,25 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { db } from '../db.js';
 import { requireAuth } from '../auth/middleware.js';
-import { notifyUser } from '../ws/lobby.js';
+import { hasVisibleLobby, notifyUser } from '../ws/lobby.js';
 import { createPvpGamePair } from '../chess/pvpGames.js';
+import { correspondencePeriodMs } from '../chess/timeClass.js';
+import { pushChallengeAnswered, pushChallengeReceived } from '../push/notify.js';
 
 const router = new Hono();
 router.use('*', requireAuth);
 
 // Auto-expire pending challenges older than this. Without it, a user's
 // `incoming` list could keep returning a months-old "join my game" from a
-// peer who has long since closed the tab.
+// peer who has long since closed the tab. A correspondence challenge waits a
+// week: the friend it is for may be asleep on the other side of the world.
 const CHALLENGE_TTL_MIN = 15;
+const CORR_CHALLENGE_TTL_DAYS = 7;
 function expireStaleChallenges(): void {
   db.prepare(`UPDATE challenges SET status = 'expired'
               WHERE status = 'pending'
-                AND created_at < datetime('now', ?)`)
-    .run(`-${CHALLENGE_TTL_MIN} minutes`);
+                AND created_at < datetime('now', CASE WHEN time_control LIKE 'corr%' THEN ? ELSE ? END)`)
+    .run(`-${CORR_CHALLENGE_TTL_DAYS} days`, `-${CHALLENGE_TTL_MIN} minutes`);
 }
 
 interface ChallengeRow {
@@ -59,7 +63,7 @@ function shapeChallenge(row: ChallengeRow) {
 const createSchema = z.object({
   to_user_id: z.number().int().positive(),
   color: z.enum(['white', 'black', 'random']).default('random'),
-  time_control: z.enum(['untimed', 'bullet', 'blitz', 'rapid', 'classical']).default('rapid'),
+  time_control: z.enum(['untimed', 'bullet', 'blitz', 'rapid', 'classical', 'corr1', 'corr2', 'corr3', 'corr7']).default('rapid'),
 });
 
 router.post('/', async (c) => {
@@ -84,8 +88,10 @@ router.post('/', async (c) => {
   const id = Number(r.lastInsertRowid);
   const row = loadChallenge(id)!;
 
-  // Push to recipient if online
+  // Push to recipient if online; a phone notification when no app page is in
+  // front of them (the in-app modal covers the rest).
   notifyUser(to_user_id, { type: 'challenge_received', challenge: shapeChallenge(row) });
+  if (!hasVisibleLobby(to_user_id)) pushChallengeReceived(to_user_id, id, row.from_display_name ?? 'Someone', time_control);
 
   return c.json({ challenge: shapeChallenge(row) });
 });
@@ -190,6 +196,14 @@ router.post('/:id/accept', (c) => {
     your_color: challengerColor,
     time_control: row.time_control,
   });
+  // Live games push only the challenge itself; the answer to a correspondence
+  // challenge may come hours later, so it is worth a notification.
+  if (correspondencePeriodMs(row.time_control) && !hasVisibleLobby(row.from_user_id)) {
+    pushChallengeAnswered(row.from_user_id, {
+      challengeId: id, byName: row.to_display_name ?? 'Your friend', accepted: true,
+      gameId: challengerGameId, externalId, yourColor: challengerColor,
+    });
+  }
 
   return c.json({
     challenge_id: id,
@@ -210,6 +224,9 @@ router.post('/:id/decline', (c) => {
 
   db.prepare(`UPDATE challenges SET status = 'declined' WHERE id = ?`).run(id);
   notifyUser(row.from_user_id, { type: 'challenge_declined', challenge_id: id });
+  if (correspondencePeriodMs(row.time_control) && !hasVisibleLobby(row.from_user_id)) {
+    pushChallengeAnswered(row.from_user_id, { challengeId: id, byName: row.to_display_name ?? 'Your friend', accepted: false });
+  }
   return c.json({ ok: true });
 });
 

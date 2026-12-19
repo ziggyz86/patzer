@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { detachPushSubscription } from './push';
 
 // Ends the Patzer session. For a session that came from single sign-on the
 // server also returns the identity provider's logout URL; going there ends
@@ -6,6 +7,7 @@ import { api } from '../api';
 // /login. Returns true when the browser is leaving for the provider, so the
 // caller should not navigate itself.
 export async function endSession(): Promise<boolean> {
+  await detachPushSubscription();
   const res = await api.post<{ ok: boolean; logout_url?: string }>('/api/auth/logout');
   if (res.logout_url) {
     window.location.assign(res.logout_url);

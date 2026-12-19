@@ -7,6 +7,7 @@ import { useAuth, HINT_LIMITS, type HintPreferences, type Profile, type BoardThe
 import { getVoices, onVoicesReady, speak } from '../lib/tts';
 import { moveSoundsReady, playSound, setMoveSoundSet, setSoundSet } from '../lib/sounds';
 import { applyBoardTheme, applyPieceSet, toBoardTheme, toPieceSet } from '../lib/boardStyles';
+import NotificationSettings from '../components/NotificationSettings';
 
 // Dozens of previews; only Settings needs them.
 const BoardStylePicker = lazy(() => import('../components/BoardStylePicker'));
@@ -496,6 +497,8 @@ export default function Settings() {
           )}
         </div>
       </section>
+
+      <NotificationSettings />
 
       {/* Sticky save bar — uses position:sticky inside the form column so the
           mobile soft keyboard pushes the page (and the bar) up naturally rather

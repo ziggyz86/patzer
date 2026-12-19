@@ -20,9 +20,13 @@ import type { Difficulty, StockfishDifficulty, Classification } from '../types';
 import { parseFromPosition } from '../lib/fromPosition';
 import { maiaDifficulty, maiaRating } from '../lib/bots';
 import { useImmersive } from '../state/immersive';
+import YourGames from '../components/YourGames';
+import { CORRESPONDENCE_TCS, formatTimeLeft, isCorrespondence, timeControlLabel } from '../lib/correspondence';
 
 const DIFFICULTIES: StockfishDifficulty[] = ['kid','beginner','easy','medium','hard','master','stockfish'];
 const TIME_CONTROLS = ['untimed','bullet','blitz','rapid','classical'] as const;
+// A friend can also be challenged to a correspondence game (days per move).
+const FRIEND_TIME_CONTROLS = [...TIME_CONTROLS, ...CORRESPONDENCE_TCS] as const;
 
 interface Move { ply: number; san: string; uci: string; classification?: Classification }
 interface Position { fen: string; lastFrom?: string; lastTo?: string }
@@ -123,6 +127,10 @@ interface ServerMsg {
   eval_after_cp?: number;
   // opponent_status
   online?: boolean;
+  // correspondence: days per move instead of a clock (pvp_hello), and the
+  // new deadline after a move or takeback (ms epoch)
+  correspondence?: { period_ms: number; deadline: number | null } | null;
+  deadline?: number | null;
 }
 
 interface ResumableBot {
@@ -196,6 +204,9 @@ export default function Play() {
   const orientation: 'white' | 'black' = flipped ? (userColor === 'white' ? 'black' : 'white') : userColor;
   const [whiteMs, setWhiteMs] = useState(0);
   const [blackMs, setBlackMs] = useState(0);
+  // Correspondence game: when the side to move loses on time, instead of clocks.
+  const [corr, setCorr] = useState<{ period_ms: number; deadline: number | null } | null>(null);
+  const [corrNow, setCorrNow] = useState(() => Date.now());
   const [result, setResult] = useState<GameResult | null>(null);
   const [coachConfigured, setCoachConfigured] = useState(false);
   const [hint, setHint] = useState<{ from: string; to: string; san?: string; reply?: string | null; hintId?: number } | null>(null);
@@ -299,6 +310,8 @@ export default function Play() {
   // rather than waiting out the backoff.
   useEffect(() => {
     function wake() {
+      // PvP: the server skips notifications while this game is in front of you.
+      socketRef.current?.send({ type: 'visibility', visible: document.visibilityState === 'visible' });
       if (document.visibilityState !== 'visible') return;
       socketRef.current?.wake();
     }
@@ -334,7 +347,7 @@ export default function Play() {
   // is down: we have no idea what it's really doing until the server says so,
   // and a display that keeps counting a game you aren't connected to is a lie.
   useEffect(() => {
-    if (phase !== 'playing' || tc === 'untimed') return;
+    if (phase !== 'playing' || tc === 'untimed' || isCorrespondence(tc)) return;
     const turn = fen.split(' ')[1] === 'w' ? 'white' : 'black';
     let last = Date.now();
     const id = window.setInterval(() => {
@@ -348,6 +361,14 @@ export default function Play() {
     tickRef.current = id;
     return () => { if (tickRef.current) clearInterval(tickRef.current); };
   }, [phase, fen, tc]);
+
+  // A correspondence deadline counts down in minutes, not tenths.
+  useEffect(() => {
+    if (!corr || phase !== 'playing') return;
+    setCorrNow(Date.now());
+    const id = window.setInterval(() => setCorrNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [corr, phase]);
 
   // Show suggested-move arrow when hint arrives
   useEffect(() => {
@@ -434,6 +455,7 @@ export default function Play() {
     setMoreOpen(false); setSheetOpen(false);
     setPending(null);
     clearPremoves();
+    setCorr(null);
   }
 
   /** Rebuild the per-ply position list + move list from a SAN history. Used
@@ -481,6 +503,11 @@ export default function Play() {
         if (msg.whiteTimeMs !== undefined) setWhiteMs(msg.whiteTimeMs);
         if (msg.blackTimeMs !== undefined) setBlackMs(msg.blackTimeMs);
         if (msg.time_control) setTc(msg.time_control as typeof TIME_CONTROLS[number]);
+        if (msg.type === 'pvp_hello') {
+          setCorr(msg.correspondence ?? null);
+          // A reconnect can happen in the background; the server assumes "visible".
+          if (document.visibilityState !== 'visible') socketRef.current?.send({ type: 'visibility', visible: false });
+        }
         if (msg.your_color) userColorRef.current = msg.your_color;
         // Rebuild the position list from the SAN history (PvP reconnect can land mid-game).
         loadHistory(msg.history, startFen, msg.start_fen);
@@ -510,6 +537,7 @@ export default function Play() {
         loadHistory(msg.history, msg.fen ?? START_FEN);
         if (msg.whiteTimeMs !== undefined) setWhiteMs(msg.whiteTimeMs);
         if (msg.blackTimeMs !== undefined) setBlackMs(msg.blackTimeMs);
+        if (msg.deadline !== undefined) setCorr((c) => (c ? { ...c, deadline: msg.deadline ?? null } : c));
         clearHint(); setLastClassifiedMove(null); setBlunder(null); setPreviewing(false);
         forceBoardSync();
         break;
@@ -550,6 +578,7 @@ export default function Play() {
         }
         if (msg.whiteTimeMs !== undefined) setWhiteMs(msg.whiteTimeMs);
         if (msg.blackTimeMs !== undefined) setBlackMs(msg.blackTimeMs);
+        if (msg.deadline !== undefined) setCorr((c) => (c ? { ...c, deadline: msg.deadline ?? null } : c));
         clearHint();
         setDrawOffer(null); setTakeback(null);
         // A move landed — if it's now our turn and we have moves queued, play
@@ -867,7 +896,9 @@ export default function Play() {
         {/* Games you walked away from. Before v7.14.0 there was no way back into
             one at all — a bot game was simply destroyed, and a friend game could
             only be reached if you still had its URL. */}
-        {live && (live.bot || live.pvp.length > 0) && (
+        {/* Every game against a friend, the ones waiting on your move first. */}
+        <YourGames />
+        {live && live.bot && (
           <div className="card space-y-3 p-4 sm:p-5">
             <div className="label">{t('play.resume.title', { defaultValue: 'Continue where you left off' })}</div>
             {live.bot && (
@@ -898,24 +929,6 @@ export default function Play() {
                 </button>
               </div>
             )}
-            {live.pvp.map((g) => (
-              <div key={g.game_id} className="flex flex-wrap items-center gap-3">
-                <UsersIcon className="h-5 w-5 shrink-0 text-chesscom-500" />
-                <div className="min-w-0 flex-1 text-sm">
-                  <div className="truncate font-medium">{g.opponent}</div>
-                  <div className="text-xs text-ink-500">
-                    {t('play.resume.detail', {
-                      moves: Math.ceil(g.ply / 2),
-                      color: t(`play.${g.user_color}`),
-                      defaultValue: '{{moves}} moves in, you are {{color}}',
-                    })}
-                  </div>
-                </div>
-                <button onClick={() => nav(`/play?game=${g.game_id}`)} className="btn-primary shrink-0">
-                  <Swords className="h-4 w-4" />{t('play.resume.action', { defaultValue: 'Resume' })}
-                </button>
-              </div>
-            ))}
           </div>
         )}
 
@@ -1046,6 +1059,13 @@ export default function Play() {
   const oppLabel = opponent ? opponent.display_name : (userColor === 'white' ? t('play.black') : t('play.white'));
   const isPvP = !!pvpGameId;
   const oppDisconnected = isPvP && opponent && !opponent.online;
+  // Correspondence: the side to move's deadline in place of its clock; the
+  // other side shows its days-per-move setting.
+  const corrText = (active: boolean): string | undefined => {
+    if (!corr) return undefined;
+    if (!active || corr.deadline === null) return timeControlLabel(t, tc);
+    return t('corr.timeLeft', { time: formatTimeLeft(corr.deadline - corrNow) });
+  };
   const hintDisabled = hintLoading || (isPvP ? isBrowsing : !canRequestBotHint);
   const hintStatus = hintLoading ? t('play.hintPending')
     : hintFailed ? t('play.hintFailed')
@@ -1065,7 +1085,7 @@ export default function Play() {
             board shrinks vertically on short screens without making the
             column itself narrow. */}
         <div className="mx-auto w-full lg:mx-0 lg:flex-1 lg:max-w-[760px]">
-          <ClockBar timeMs={userColor === 'white' ? blackMs : whiteMs} active={turn !== userColor} label={oppLabel} flip />
+          <ClockBar timeMs={userColor === 'white' ? blackMs : whiteMs} active={turn !== userColor} label={oppLabel} flip text={corrText(turn !== userColor)} />
           {/* Say it plainly rather than letting a dead socket look like a live
               game. The clock is frozen behind this and the game is safe on the
               server — which is the reassurance worth giving. */}
@@ -1078,7 +1098,8 @@ export default function Play() {
           {oppDisconnected && (
             <div className="mb-2 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
               <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-amber-500" />
-              {opponent?.display_name} disconnected — waiting for them to come back…
+              {corr ? t('corr.awayBanner', { name: opponent?.display_name })
+                : `${opponent?.display_name} disconnected — waiting for them to come back…`}
             </div>
           )}
           {isPvP && (drawOffer === 'them' || takeback === 'them' || (rematch === 'them' && phase === 'over')) && (
@@ -1148,7 +1169,7 @@ export default function Play() {
           <div className="my-1 flex items-center justify-between gap-2">
             <CapturedPieces fen={fen} side={userColor} />
           </div>
-          <ClockBar timeMs={userColor === 'white' ? whiteMs : blackMs} active={turn === userColor} label={user?.profile.display_name ?? (userColor === 'white' ? t('play.white') : t('play.black'))} />
+          <ClockBar timeMs={userColor === 'white' ? whiteMs : blackMs} active={turn === userColor} label={user?.profile.display_name ?? (userColor === 'white' ? t('play.white') : t('play.black'))} text={corrText(turn === userColor)} />
 
           {/* Rewind nav — visible once at least one move has been played */}
           {phase !== 'setup' && positions.length > 1 && (
@@ -1514,7 +1535,7 @@ function FriendTab({ onChallengeAccepted }: { onChallengeAccepted: (gameId: numb
   const lobby = useLobby();
   const { user } = useAuth();
   const [color, setColor] = useState<'white' | 'black' | 'random'>('random');
-  const [tc, setTc] = useState<typeof TIME_CONTROLS[number]>('rapid');
+  const [tc, setTc] = useState<typeof FRIEND_TIME_CONTROLS[number]>('rapid');
   const [target, setTarget] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -1564,7 +1585,7 @@ function FriendTab({ onChallengeAccepted }: { onChallengeAccepted: (gameId: numb
                 <span className="text-2xl">{c.from.avatar_emoji}</span>
                 <div className="flex-1 min-w-0">
                   <div className="truncate font-medium">{c.from.display_name}</div>
-                  <div className="text-xs text-ink-500">{t(`play.${c.color}`)} · {t(`play.tc.${c.time_control}`)}</div>
+                  <div className="text-xs text-ink-500">{t(`play.${c.color}`)} · {timeControlLabel(t, c.time_control)}</div>
                 </div>
                 <button onClick={() => decline(c.id)} className="btn-ghost p-2"><X className="h-4 w-4" /></button>
                 <button onClick={() => accept(c.id)} className="btn-primary text-xs"><Check className="h-4 w-4" />{t('challenge.accept')}</button>
@@ -1586,7 +1607,7 @@ function FriendTab({ onChallengeAccepted }: { onChallengeAccepted: (gameId: numb
                 <span className="text-2xl">{c.to.avatar_emoji}</span>
                 <div className="flex-1 min-w-0">
                   <div className="truncate font-medium">{c.to.display_name}</div>
-                  <div className="text-xs text-ink-500">{t(`play.${c.color}`)} · {t(`play.tc.${c.time_control}`)}</div>
+                  <div className="text-xs text-ink-500">{t(`play.${c.color}`)} · {timeControlLabel(t, c.time_control)}</div>
                 </div>
                 <button onClick={() => cancel(c.id)} className="btn-secondary text-xs">{t('common.cancel')}</button>
               </div>
@@ -1615,11 +1636,15 @@ function FriendTab({ onChallengeAccepted }: { onChallengeAccepted: (gameId: numb
             </div>
             <div>
               <div className="label mb-1">{t('play.timeControl')}</div>
-              <select className="input" value={tc} onChange={(e) => setTc(e.target.value as typeof TIME_CONTROLS[number])}>
+              <select className="input" value={tc} onChange={(e) => setTc(e.target.value as typeof FRIEND_TIME_CONTROLS[number])}>
                 {TIME_CONTROLS.map((tt) => <option key={tt} value={tt}>{t(`play.tc.${tt}`)}</option>)}
+                <optgroup label={t('corr.label')}>
+                  {CORRESPONDENCE_TCS.map((tt) => <option key={tt} value={tt}>{timeControlLabel(t, tt)}</option>)}
+                </optgroup>
               </select>
             </div>
           </div>
+          {isCorrespondence(tc) && <p className="text-xs text-ink-500">{t('corr.pickHint')}</p>}
           {users.length === 0 ? (
             <div className="rounded-xl bg-ink-100 p-4 text-center text-sm text-ink-500 dark:bg-ink-800">
               {t('challenge.noPlayers')}
@@ -1652,12 +1677,13 @@ function FriendTab({ onChallengeAccepted }: { onChallengeAccepted: (gameId: numb
   );
 }
 
-function ClockBar({ timeMs, active, label, flip }: { timeMs: number; active: boolean; label: string; flip?: boolean }) {
+function ClockBar({ timeMs, active, label, flip, text }: { timeMs: number; active: boolean; label: string; flip?: boolean; text?: string }) {
   // Under 30s the clock is the thing you need to read at a glance, so it grows
   // and the row grows with it; under 10s it also goes red and pulses. Only for
   // the side actually on the clock — a big number on the idle side is noise.
-  const urgent = active && timeMs > 0 && timeMs <= 30_000;
-  const critical = active && timeMs > 0 && timeMs < 10_000;
+  // `text` (a correspondence deadline) replaces the clock and its urgency.
+  const urgent = text === undefined && active && timeMs > 0 && timeMs <= 30_000;
+  const critical = text === undefined && active && timeMs > 0 && timeMs < 10_000;
   return (
     <div className={`flex items-center justify-between rounded-md px-4 transition-all
       ${urgent ? 'py-2.5' : 'py-2'}
@@ -1669,7 +1695,7 @@ function ClockBar({ timeMs, active, label, flip }: { timeMs: number; active: boo
         className={`font-mono font-bold tabular-nums transition-all ${urgent ? 'text-3xl leading-none tracking-tight sm:text-4xl' : 'text-lg'}`}
         aria-live={critical ? 'assertive' : 'off'}
       >
-        {fmtClock(timeMs)}
+        {text ?? fmtClock(timeMs)}
       </span>
     </div>
   );

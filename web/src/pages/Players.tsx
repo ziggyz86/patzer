@@ -12,6 +12,7 @@ import { Search, Trophy, Swords, ChevronRight, Crown, Inbox, Clock } from 'lucid
 import { api } from '../api';
 import { useAuth } from '../state/auth';
 import { cn } from '../lib/utils';
+import { timeControlLabel } from '../lib/correspondence';
 
 interface PlayerSummary {
   id: number;
@@ -125,7 +126,7 @@ export default function Players() {
                   <div className="truncate font-medium text-chesscom-900 dark:text-chesscom-100">{c.from.display_name}</div>
                   <div className="flex items-center gap-1.5 text-xs text-chesscom-500">
                     <Clock className="h-3 w-3" />
-                    {t(`play.tc.${c.time_control}`, { defaultValue: c.time_control })}
+                    {timeControlLabel(t, c.time_control)}
                     <span className="text-chesscom-400">·</span>
                     {new Date(c.created_at).toLocaleDateString()}
                   </div>

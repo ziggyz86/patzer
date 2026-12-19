@@ -85,8 +85,32 @@ export function resolveTimeControl(tc: string | null | undefined): ClockSettings
   return { initial: base * 1000, increment: inc * 1000 };
 }
 
+/** Correspondence games: days per move instead of a clock. A challenge names
+ *  them `corr<days>`; the games row stores chess.com's daily format,
+ *  "1/<seconds per move>", which classifyTimeControl already puts in the
+ *  `daily` rating pool. */
+export const CORRESPONDENCE_DAYS = [1, 2, 3, 7] as const;
+
+/** Milliseconds per move for a correspondence time control (`corr3` or
+ *  "1/259200"), or null for anything else. */
+export function correspondencePeriodMs(tc: string | null | undefined): number | null {
+  if (!tc) return null;
+  const s = tc.trim().toLowerCase();
+  const key = /^corr(\d+)$/.exec(s);
+  if (key) {
+    const days = Number(key[1]);
+    return (CORRESPONDENCE_DAYS as readonly number[]).includes(days) ? days * 86_400_000 : null;
+  }
+  const daily = /^1\/(\d+)$/.exec(s);
+  if (!daily) return null;
+  const seconds = Number(daily[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+}
+
 export function normaliseTimeControl(tc: string): string {
   const key = tc.trim().toLowerCase();
+  const corr = correspondencePeriodMs(key);
+  if (corr) return `1/${corr / 1000}`;
   if (key in TIME_CONTROL_PRESETS) {
     const preset = TIME_CONTROL_PRESETS[key];
     return preset ? `${preset.initial / 1000}+${preset.increment / 1000}` : 'untimed';

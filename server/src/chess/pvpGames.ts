@@ -2,7 +2,7 @@
 // in-game rematch: creating the paired `games` rows (one per player).
 
 import { db } from '../db.js';
-import { classifyTimeControl, normaliseTimeControl } from './timeClass.js';
+import { classifyTimeControl, correspondencePeriodMs, normaliseTimeControl } from './timeClass.js';
 
 export interface GamePairArgs {
   externalId: string;
@@ -33,13 +33,18 @@ export function createPvpGamePair(args: GamePairArgs): GamePair {
   const tcString = normaliseTimeControl(args.timeControl);
   const tcClass = classifyTimeControl(tcString);
   const rated = tcClass ? 1 : 0; // untimed games are unrated
+  // Correspondence: White's first move is due one period from now.
+  const period = correspondencePeriodMs(tcString);
+  const now = Date.now();
+  const deadline = period ? new Date(now + period).toISOString() : null;
+  const lastMoveAt = period ? new Date(now).toISOString() : null;
 
   const insert = db.prepare(`
-    INSERT INTO games (user_id, source, external_id, pgn, white, black, result, time_control, end_time, user_color, opponent_user_id, rated, time_class)
-    VALUES (?, 'pvp', ?, '', ?, ?, NULL, ?, NULL, ?, ?, ?, ?)
+    INSERT INTO games (user_id, source, external_id, pgn, white, black, result, time_control, end_time, user_color, opponent_user_id, rated, time_class, move_deadline, last_move_at)
+    VALUES (?, 'pvp', ?, '', ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?)
   `);
-  const rWhite = insert.run(args.whiteUserId, args.externalId, args.whiteName, args.blackName, tcString, 'white', args.blackUserId, rated, tcClass);
-  const rBlack = insert.run(args.blackUserId, args.externalId, args.whiteName, args.blackName, tcString, 'black', args.whiteUserId, rated, tcClass);
+  const rWhite = insert.run(args.whiteUserId, args.externalId, args.whiteName, args.blackName, tcString, 'white', args.blackUserId, rated, tcClass, deadline, lastMoveAt);
+  const rBlack = insert.run(args.blackUserId, args.externalId, args.whiteName, args.blackName, tcString, 'black', args.whiteUserId, rated, tcClass, deadline, lastMoveAt);
   return {
     externalId: args.externalId,
     whiteGameId: Number(rWhite.lastInsertRowid),

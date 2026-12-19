@@ -1642,5 +1642,58 @@
       "title": "Star Collector",
       "description": "Collected 100 stars in Learn."
     }
+  },
+  "corr": {
+    "label": "Correspondence",
+    "daysPerMove_one": "{{count}} day per move",
+    "daysPerMove_other": "{{count}} days per move",
+    "pickHint": "Correspondence: move whenever you like. Your friend doesn't need to be online, and each of you gets a notification when it's your turn. Rated in the Daily pool.",
+    "yourGames": "Your games",
+    "yourTurnCount_one": "{{count}} game waiting on your move",
+    "yourTurnCount_other": "{{count}} games waiting on your move",
+    "yourMove": "Your move",
+    "yourMoveLeft": "Your move · {{time}} left",
+    "waitingFor": "Waiting for {{name}}",
+    "waitingForLeft": "Waiting for {{name}} · {{time}} left",
+    "timeLeft": "{{time}} left",
+    "live": "Live",
+    "drawOffered": "Draw offered",
+    "takebackAsked": "Takeback asked",
+    "lastMove": "Last move {{san}}",
+    "noMovesYet": "No moves yet",
+    "open": "Open",
+    "awayBanner": "{{name}} isn't here right now. Move whenever you like; they'll get a notification.",
+    "acceptedToast": "{{name}} accepted your correspondence challenge. It's in Your games."
+  },
+  "push": {
+    "title": "Notifications",
+    "desc": "A notification on this device when a friend challenges you, it's your turn in a correspondence game, or one ends.",
+    "unsupported": "This browser can't receive notifications.",
+    "insecure": "Notifications need the site opened over HTTPS.",
+    "iosHint": "On iPhone and iPad, add Patzer to your Home Screen first: tap Share, then Add to Home Screen, and open Patzer from the new icon. Then turn notifications on here (needs iOS 16.4 or later).",
+    "denied": "Notifications are blocked for this site. Allow them in the browser's site settings, then try again.",
+    "enable": "Enable notifications on this device",
+    "enabledHere": "Notifications are on for this device.",
+    "disable": "Turn off on this device",
+    "test": "Send test notification",
+    "testSent_one": "Sent to {{count}} device.",
+    "testSent_other": "Sent to {{count}} devices.",
+    "testNone": "No device is subscribed yet.",
+    "events": "Notify me about",
+    "event": {
+      "challenge": "Challenges, and answers to my correspondence challenges",
+      "move": "My turn in a correspondence game",
+      "deadline": "A move deadline getting close",
+      "offer": "Draw offers and takeback requests",
+      "game_over": "Correspondence games ending"
+    },
+    "liveNote": "Live games only notify you of incoming challenges. Nothing is sent about a game you have open in front of you. These settings save as soon as you change them.",
+    "devices": "Subscribed devices",
+    "noDevices": "No devices yet.",
+    "thisDevice": "this device",
+    "remove": "Remove",
+    "lastDelivered": "Last delivered {{when}}",
+    "neverDelivered": "Nothing delivered yet",
+    "error": "Couldn't turn notifications on: {{message}}"
   }
 }

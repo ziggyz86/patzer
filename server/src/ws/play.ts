@@ -3,7 +3,9 @@ import type { Server, IncomingMessage } from 'node:http';
 import { Chess } from 'chess.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createPvpGamePair } from '../chess/pvpGames.js';
-import { resolveTimeControl } from '../chess/timeClass.js';
+import { correspondencePeriodMs, resolveTimeControl } from '../chess/timeClass.js';
+import { timeoutResult, warnThresholdMs } from '../chess/correspondence.js';
+import { pushDeadlineSoon, pushGameOver, pushOffer, pushOpponentMoved } from '../push/notify.js';
 import { applyTakeback } from '../chess/takeback.js';
 import { persistLiveBotGame, clearLiveBotGame, loadLiveBotGame, type LiveHint, type LiveHints } from '../chess/liveBotGames.js';
 import { lookupUser, SESSION_COOKIE_NAME } from '../auth/sessions.js';
@@ -131,7 +133,9 @@ interface BotSession {
 
 // ---- PVP SESSION ----
 
-interface PvpPlayer { user_id: number; ws: WebSocket | null; display_name: string; color: 'white' | 'black' }
+// `visible`: the page holding `ws` is in front of the player (it reports
+// visibilitychange). Connected and visible means watching: no push for it.
+interface PvpPlayer { user_id: number; ws: WebSocket | null; visible: boolean; display_name: string; color: 'white' | 'black' }
 interface PvpSession {
   kind: 'pvp';
   game_id: number;
@@ -153,6 +157,11 @@ interface PvpSession {
   // After game over: who has asked for a rematch. Both → new game pair.
   rematchOffer: 'white' | 'black' | null;
   rematchGame: { whiteGameId: number; blackGameId: number } | null;
+  // Correspondence: ms per move, and when the side to move loses on time (ms
+  // epoch). Null for live games. `deadlineWarned` latches the one reminder.
+  corrPeriodMs: number | null;
+  deadline: number | null;
+  deadlineWarned: boolean;
 }
 
 // Keyed by the pair's shared external_id, NOT a games row id: each player has
@@ -168,20 +177,22 @@ const pvpSessions = new Map<string, PvpSession>(); // external_id → session
 // rehydrates from disk without losing state.
 const PVP_IDLE_TTL_MS = 15 * 60_000;
 const PVP_LONG_TTL_MS = 6 * 60 * 60_000; // even with one side connected, drop after 6h
-setInterval(() => {
-  const now = Date.now();
+export function evictIdlePvpSessions(now = Date.now()): void {
   for (const [key, s] of pvpSessions) {
     const bothGone = !s.white.ws && !s.black.ws;
     const idleFor = now - s.lastMoveAt;
     if (bothGone && idleFor > PVP_IDLE_TTL_MS) {
       if (s.analysisEngine) s.analysisEngine.quit().catch(() => { /* ignore */ });
       pvpSessions.delete(key);
-    } else if (idleFor > PVP_LONG_TTL_MS) {
+    } else if (idleFor > PVP_LONG_TTL_MS && !s.corrPeriodMs) {
+      // (Not correspondence: a day between moves is normal there, and dropping
+      // a session under a connected socket would split the game in two.)
       if (s.analysisEngine) s.analysisEngine.quit().catch(() => { /* ignore */ });
       pvpSessions.delete(key);
     }
   }
-}, 5 * 60_000).unref();
+}
+setInterval(() => evictIdlePvpSessions(), 5 * 60_000).unref();
 
 function send(ws: WebSocket, type: string, data: Record<string, unknown> = {}) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type, ...data }));
@@ -820,21 +831,132 @@ interface GameDbRow {
   external_id: string; pgn: string;
   white_time_ms: number | null; black_time_ms: number | null; last_move_at: string | null;
   rated: number | null; time_class: string | null;
+  move_deadline: string | null; deadline_warned: number; draw_offer: string | null; takeback_request: string | null;
+  end_time: string | null; created_at: string;
 }
+
+const PVP_ROW_COLUMNS = `id, user_id, opponent_user_id, white, black, user_color, time_control, external_id, pgn,
+  white_time_ms, black_time_ms, last_move_at, rated, time_class,
+  move_deadline, deadline_warned, draw_offer, takeback_request, end_time, created_at`;
 
 // Persist clocks + last-move timestamp on every PvP move so a refresh / server
 // restart can rehydrate the session without rolling clocks back to "initial"
 // or, worse, gifting the opponent the time elapsed since their last move.
+// Pending offers and the correspondence deadline ride along: in a game played
+// over days, the answer to a draw offer may come after the session is gone.
 function persistPvpClocks(session: PvpSession): void {
-  db.prepare(`UPDATE games SET white_time_ms = ?, black_time_ms = ?, last_move_at = ?, pgn = ?
+  db.prepare(`UPDATE games SET white_time_ms = ?, black_time_ms = ?, last_move_at = ?, pgn = ?,
+                move_deadline = ?, deadline_warned = ?, draw_offer = ?, takeback_request = ?
               WHERE external_id = ?`)
     .run(session.whiteTimeMs, session.blackTimeMs, new Date(session.lastMoveAt).toISOString(),
-         session.chess.pgn(), session.external_id);
+         session.chess.pgn(),
+         session.deadline !== null ? new Date(session.deadline).toISOString() : null,
+         session.deadlineWarned ? 1 : 0, session.drawOffer, session.takebackRequest,
+         session.external_id);
+}
+
+function asColor(v: string | null): 'white' | 'black' | null {
+  return v === 'white' || v === 'black' ? v : null;
+}
+
+// SQLite's datetime('now') has no zone marker; it is UTC.
+function parseDbTime(s: string | null): number {
+  if (!s) return NaN;
+  return Date.parse(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`);
+}
+
+/** Build a session from either player's games row (both hold the same PGN,
+ *  clocks and offers). Not registered in pvpSessions; the caller does that. */
+function hydratePvpSession(row: GameDbRow): PvpSession | null {
+  const opponentId = row.opponent_user_id ?? null;
+  if (!opponentId) return null;
+  // The row holds a "<base>+<inc>" seconds string (or 'untimed'), never a
+  // preset keyword — resolveTimeControl handles both.
+  const tc = resolveTimeControl(row.time_control);
+  const corrPeriodMs = correspondencePeriodMs(row.time_control);
+  // Hydrate chess state from saved PGN if present (lets us resume after
+  // a server restart or a F5 refresh in the middle of a game).
+  const chess = new Chess();
+  if (row.pgn && row.pgn.trim()) {
+    try { chess.loadPgn(row.pgn, { strict: false }); } catch (err) { console.warn('[pvp] pgn restore failed', err); }
+  }
+  // Restore the running clocks so a refresh doesn't reset the game to its
+  // initial time control. Charge the side-to-move for any wall time elapsed
+  // since the last move was persisted — otherwise a player who refreshes
+  // mid-think would gift their opponent that span. If the game has no saved
+  // state yet (first connection on a fresh challenge), fall back to initial.
+  let whiteMs = row.white_time_ms;
+  let blackMs = row.black_time_ms;
+  let lastMoveAt = row.last_move_at ? Date.parse(row.last_move_at) : NaN;
+  if (whiteMs == null || blackMs == null || !Number.isFinite(lastMoveAt)) {
+    whiteMs = tc?.initial ?? 0;
+    blackMs = tc?.initial ?? 0;
+    lastMoveAt = Date.now();
+  } else if (tc) {
+    const elapsed = Math.max(0, Date.now() - lastMoveAt);
+    if (chess.turn() === 'w') whiteMs = Math.max(0, whiteMs - elapsed);
+    else                       blackMs = Math.max(0, blackMs - elapsed);
+    lastMoveAt = Date.now();
+  }
+  // Correspondence has no clock to charge: the deadline is a fixed instant.
+  let deadline: number | null = null;
+  if (corrPeriodMs) {
+    const last = parseDbTime(row.last_move_at);
+    lastMoveAt = Number.isFinite(last) ? last : (parseDbTime(row.created_at) || Date.now());
+    const stored = parseDbTime(row.move_deadline);
+    deadline = Number.isFinite(stored) ? stored : lastMoveAt + corrPeriodMs;
+  }
+  const whiteId = row.user_color === 'white' ? row.user_id : opponentId;
+  const blackId = row.user_color === 'black' ? row.user_id : opponentId;
+  return {
+    kind: 'pvp',
+    game_id: row.id,
+    external_id: row.external_id,
+    chess,
+    white: { user_id: whiteId, ws: null, visible: false, display_name: row.white, color: 'white' },
+    black: { user_id: blackId, ws: null, visible: false, display_name: row.black, color: 'black' },
+    timeControl: tc,
+    whiteTimeMs: whiteMs,
+    blackTimeMs: blackMs,
+    lastMoveAt,
+    saved: !!row.end_time,
+    analysisEngine: null,
+    analysisQueue: Promise.resolve(),
+    drawOffer: asColor(row.draw_offer),
+    takebackRequest: asColor(row.takeback_request),
+    rematchOffer: null,
+    rematchGame: null,
+    corrPeriodMs,
+    deadline,
+    deadlineWarned: !!row.deadline_warned,
+  };
+}
+
+/** Each player's own games row id (the one their links must carry). */
+function rowIdFor(externalId: string, color: 'white' | 'black'): number | null {
+  const r = db.prepare(`SELECT id FROM games WHERE external_id = ? AND user_color = ?`).get(externalId, color) as { id: number } | undefined;
+  return r?.id ?? null;
+}
+
+const watching = (p: PvpPlayer) => !!p.ws && p.visible;
+
+// Lobby nudge so both players' "Your games" list and nav badge catch up.
+function announceGamesChanged(session: PvpSession): void {
+  notifyUser(session.white.user_id, { type: 'games_changed' });
+  notifyUser(session.black.user_id, { type: 'games_changed' });
+}
+
+/** Correspondence: the side to move missed the deadline → game over on time. */
+async function expireIfDue(session: PvpSession, now = Date.now()): Promise<boolean> {
+  if (session.saved || !session.corrPeriodMs || session.deadline === null || now < session.deadline) return false;
+  const loser = session.chess.turn() === 'w' ? 'white' : 'black';
+  await endPvpGame(session, timeoutResult(session.chess.fen(), loser), 'time');
+  return true;
 }
 
 async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: number) {
   // Resolve game (this user's perspective row)
-  const row = db.prepare(`SELECT id, user_id, opponent_user_id, white, black, user_color, time_control, external_id, pgn, white_time_ms, black_time_ms, last_move_at, rated, time_class FROM games WHERE id = ? AND user_id = ?`).get(gameId, user.id) as GameDbRow | undefined;
+  const row = db.prepare(`SELECT ${PVP_ROW_COLUMNS} FROM games WHERE id = ? AND user_id = ?`).get(gameId, user.id) as GameDbRow | undefined;
   if (!row) {
     send(ws, 'error', { message: 'game_not_found' });
     ws.close();
@@ -843,69 +965,21 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
 
   let session = pvpSessions.get(row.external_id);
   if (!session) {
-    // Find paired (opponent's) game row to discover opponent user id
-    const opponentId = row.opponent_user_id ?? null;
-    if (!opponentId) {
+    const fresh = hydratePvpSession(row);
+    if (!fresh) {
       send(ws, 'error', { message: 'no_opponent' });
       ws.close();
       return;
     }
-    // The row holds a "<base>+<inc>" seconds string (or 'untimed'), never a
-    // preset keyword — resolveTimeControl handles both.
-    const tc = resolveTimeControl(row.time_control);
-    // Hydrate chess state from saved PGN if present (lets us resume after
-    // a server restart or a F5 refresh in the middle of a game).
-    const chess = new Chess();
-    if (row.pgn && row.pgn.trim()) {
-      try { chess.loadPgn(row.pgn, { strict: false }); } catch (err) { console.warn('[pvp] pgn restore failed', err); }
-    }
-    // Restore the running clocks so a refresh doesn't reset the game to its
-    // initial time control. Charge the side-to-move for any wall time elapsed
-    // since the last move was persisted — otherwise a player who refreshes
-    // mid-think would gift their opponent that span. If the game has no saved
-    // state yet (first connection on a fresh challenge), fall back to initial.
-    let whiteMs = row.white_time_ms;
-    let blackMs = row.black_time_ms;
-    let lastMoveAt = row.last_move_at ? Date.parse(row.last_move_at) : NaN;
-    if (whiteMs == null || blackMs == null || !Number.isFinite(lastMoveAt)) {
-      whiteMs = tc?.initial ?? 0;
-      blackMs = tc?.initial ?? 0;
-      lastMoveAt = Date.now();
-    } else if (tc) {
-      const elapsed = Math.max(0, Date.now() - lastMoveAt);
-      if (chess.turn() === 'w') whiteMs = Math.max(0, whiteMs - elapsed);
-      else                       blackMs = Math.max(0, blackMs - elapsed);
-      lastMoveAt = Date.now();
-    }
-    session = {
-      kind: 'pvp',
-      game_id: gameId,
-      external_id: row.external_id,
-      chess,
-      white: row.user_color === 'white'
-        ? { user_id: user.id, ws: null, display_name: row.white, color: 'white' }
-        : { user_id: opponentId, ws: null, display_name: row.white, color: 'white' },
-      black: row.user_color === 'black'
-        ? { user_id: user.id, ws: null, display_name: row.black, color: 'black' }
-        : { user_id: opponentId, ws: null, display_name: row.black, color: 'black' },
-      timeControl: tc,
-      whiteTimeMs: whiteMs,
-      blackTimeMs: blackMs,
-      lastMoveAt,
-      saved: false,
-      analysisEngine: null,
-      analysisQueue: Promise.resolve(),
-      drawOffer: null,
-      takebackRequest: null,
-      rematchOffer: null,
-      rematchGame: null,
-    };
-    pvpSessions.set(row.external_id, session);
+    session = fresh;
+    // A finished game (a push about it, an old link) is shown, never reopened.
+    if (!session.saved) pvpSessions.set(row.external_id, session);
   }
 
   const myColor: 'white' | 'black' = row.user_color;
   const me: PvpPlayer = myColor === 'white' ? session.white : session.black;
   me.ws = ws;
+  me.visible = true;
   const opp: PvpPlayer = myColor === 'white' ? session.black : session.white;
 
   send(ws, 'pvp_hello', {
@@ -921,8 +995,17 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
     turn: session.chess.turn(),
     draw_offer: session.drawOffer,
     takeback_request: session.takebackRequest,
+    correspondence: session.corrPeriodMs ? { period_ms: session.corrPeriodMs, deadline: session.deadline } : null,
   });
+  if (session.saved) {
+    const result = session.chess.header()['Result'] ?? '*';
+    send(ws, 'game_over', { result, reason: '', fen: session.chess.fen() });
+    send(ws, 'game_saved', { game_id: gameId });
+    return;
+  }
   if (opp.ws) send(opp.ws, 'opponent_status', { online: true });
+  // Opened after the deadline passed, before the sweep got to it.
+  if (await expireIfDue(session)) return;
 
   ws.on('message', async (raw) => {
     let msg: Record<string, unknown>;
@@ -952,17 +1035,25 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
           else session.blackTimeMs += session.timeControl.increment;
           session.lastMoveAt = Date.now();
         }
+        if (await expireIfDue(session)) return;
 
         const move = session.chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.slice(4) || undefined });
         if (!move) { send(ws, 'error', { message: 'illegal move' }); return; }
         // A move answers any standing offer: the position it referred to is gone.
         session.drawOffer = null;
         session.takebackRequest = null;
+        // Correspondence: the opponent now has a full period for their reply.
+        if (session.corrPeriodMs) {
+          session.lastMoveAt = Date.now();
+          session.deadline = session.lastMoveAt + session.corrPeriodMs;
+          session.deadlineWarned = false;
+        }
 
         const payload = {
           type: 'move_made',
           fen: session.chess.fen(), san: move.san, uci, by: 'opponent',
           whiteTimeMs: session.whiteTimeMs, blackTimeMs: session.blackTimeMs,
+          deadline: session.deadline,
         };
         // To opponent: the move came from "opponent". To self: came from "user".
         if (opp.ws) opp.ws.send(JSON.stringify(payload));
@@ -973,6 +1064,17 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
         try { persistPvpClocks(session); } catch (err) { console.warn('[pvp] persist failed', err); }
 
         if (await checkPvpGameOver(session)) return;
+        announceGamesChanged(session);
+        // Correspondence only: a live game's opponent is at the board.
+        if (session.corrPeriodMs && !watching(opp)) {
+          const oppGameId = rowIdFor(session.external_id, opp.color);
+          if (oppGameId) pushOpponentMoved(opp.user_id, {
+            gameId: oppGameId, externalId: session.external_id, byName: me.display_name, san: move.san,
+            timeLeftMs: session.deadline !== null ? session.deadline - Date.now() : null,
+          });
+        }
+      } else if (type === 'visibility') {
+        me.visible = msg.visible !== false;
       } else if (type === 'preview_move') {
         const uci = msg.uci as string;
         if (!uci || uci.length < 4) return;
@@ -1007,6 +1109,7 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
         session.drawOffer = myColor;
         send(ws, 'draw_offered', { by: myColor });
         if (opp.ws) send(opp.ws, 'draw_offered', { by: myColor });
+        afterOffer(session, me, opp, 'draw');
       } else if (type === 'accept_draw') {
         if (session.saved || session.drawOffer !== opp.color) return;
         await endPvpGame(session, '1/2-1/2', 'agreement');
@@ -1015,6 +1118,7 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
         session.drawOffer = null;
         send(ws, 'draw_declined', { by: myColor });
         if (opp.ws) send(opp.ws, 'draw_declined', { by: myColor });
+        try { persistPvpClocks(session); } catch (err) { console.warn('[pvp] persist failed', err); }
 
       // ---- Takebacks ---------------------------------------------------------
       } else if (type === 'request_takeback') {
@@ -1026,23 +1130,32 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
         session.takebackRequest = myColor;
         send(ws, 'takeback_requested', { by: myColor });
         if (opp.ws) send(opp.ws, 'takeback_requested', { by: myColor });
+        afterOffer(session, me, opp, 'takeback');
       } else if (type === 'accept_takeback') {
         if (session.saved || session.takebackRequest !== opp.color) return;
         applyTakeback(session, opp.color);
         session.takebackRequest = null;
         session.drawOffer = null;
+        // The player whose move came back gets a fresh period to replay it.
+        if (session.corrPeriodMs) {
+          session.deadline = session.lastMoveAt + session.corrPeriodMs;
+          session.deadlineWarned = false;
+        }
         const payload = {
           fen: session.chess.fen(), history: session.chess.history(), turn: session.chess.turn(),
           whiteTimeMs: session.whiteTimeMs, blackTimeMs: session.blackTimeMs, by: opp.color,
+          deadline: session.deadline,
         };
         send(ws, 'takeback_applied', payload);
         if (opp.ws) send(opp.ws, 'takeback_applied', payload);
         try { persistPvpClocks(session); } catch (err) { console.warn('[pvp] persist failed', err); }
+        announceGamesChanged(session);
       } else if (type === 'decline_takeback') {
         if (session.takebackRequest !== opp.color) return;
         session.takebackRequest = null;
         send(ws, 'takeback_declined', { by: myColor });
         if (opp.ws) send(opp.ws, 'takeback_declined', { by: myColor });
+        try { persistPvpClocks(session); } catch (err) { console.warn('[pvp] persist failed', err); }
 
       // ---- Rematch (only once the game is over) ------------------------------
       } else if (type === 'offer_rematch' || type === 'accept_rematch') {
@@ -1059,7 +1172,8 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
             blackUserId: session.white.user_id,
             whiteName: session.black.display_name,
             blackName: session.white.display_name,
-            timeControl: session.timeControl ? `${session.timeControl.initial / 1000}+${session.timeControl.increment / 1000}` : 'untimed',
+            timeControl: session.corrPeriodMs ? `1/${session.corrPeriodMs / 1000}`
+              : session.timeControl ? `${session.timeControl.initial / 1000}+${session.timeControl.increment / 1000}` : 'untimed',
           });
           session.rematchGame = pair;
           // Old white is the new black, and vice versa.
@@ -1121,6 +1235,16 @@ async function handlePvpConnection(ws: WebSocket, user: AuthedUser, gameId: numb
   });
 }
 
+// A new draw offer or takeback request: kept on the rows so it outlives the
+// session, and pushed when the opponent isn't looking (correspondence only).
+function afterOffer(session: PvpSession, me: PvpPlayer, opp: PvpPlayer, kind: 'draw' | 'takeback'): void {
+  try { persistPvpClocks(session); } catch (err) { console.warn('[pvp] persist failed', err); }
+  announceGamesChanged(session);
+  if (!session.corrPeriodMs || watching(opp)) return;
+  const oppGameId = rowIdFor(session.external_id, opp.color);
+  if (oppGameId) pushOffer(opp.user_id, { gameId: oppGameId, externalId: session.external_id, byName: me.display_name, kind });
+}
+
 async function checkPvpGameOver(session: PvpSession): Promise<boolean> {
   if (!session.chess.isGameOver()) return false;
   let result: '1-0' | '0-1' | '1/2-1/2' = '1/2-1/2';
@@ -1161,12 +1285,23 @@ async function endPvpGame(session: PvpSession, result: '1-0' | '0-1' | '1/2-1/2'
     .run(pgn, userResult('white'), endTime, session.external_id);
   db.prepare(`UPDATE games SET pgn = ?, result = ?, end_time = ? WHERE external_id = ? AND user_color = 'black'`)
     .run(pgn, userResult('black'), endTime, session.external_id);
+  db.prepare(`UPDATE games SET draw_offer = NULL, takeback_request = NULL WHERE external_id = ?`).run(session.external_id);
+  announceGamesChanged(session);
 
   // Notify both with their personal game id so they can navigate to review
   for (const color of ['white', 'black'] as const) {
     const player = color === 'white' ? session.white : session.black;
     const row = db.prepare(`SELECT id FROM games WHERE external_id = ? AND user_color = ?`).get(session.external_id, color) as { id: number } | undefined;
     if (player.ws && row) send(player.ws, 'game_saved', { game_id: row.id });
+    // Correspondence: the result may land while you are away (a timeout, a
+    // resignation overnight). Live games end with both at the board.
+    if (row && session.corrPeriodMs && !watching(player)) {
+      const opponent = color === 'white' ? session.black : session.white;
+      pushGameOver(player.user_id, {
+        gameId: row.id, externalId: session.external_id, opponentName: opponent.display_name,
+        outcome: userResult(color), reason,
+      });
+    }
   }
 
   if (session.analysisEngine) session.analysisEngine.quit().catch(() => { /* ignore */ });
@@ -1205,6 +1340,74 @@ async function endPvpGame(session: PvpSession, result: '1-0' | '0-1' | '1/2-1/2'
       console.error('[pvp-auto-analyze]', err);
     }
   });
+}
+
+// ---- CORRESPONDENCE SWEEP ----
+//
+// Correspondence games end on time with nobody connected, so the server has
+// to notice. Every minute: end the games whose deadline has passed, and send
+// the side to move its one "deadline approaching" reminder. Everything it
+// reads is on the games rows, so a restart loses nothing — a deadline that
+// passed while the server was down is enforced on the first sweep.
+
+const SWEEP_INTERVAL_MS = 60_000;
+const MAX_WARN_LEAD_MS = 12 * 3_600_000; // warnThresholdMs never exceeds this
+
+export async function sweepCorrespondenceGames(now = Date.now()): Promise<{ ended: number; warned: number }> {
+  const out = { ended: 0, warned: 0 };
+  // One row per game (white's); deadlines far off are skipped in SQL.
+  const rows = db.prepare(`SELECT ${PVP_ROW_COLUMNS} FROM games
+    WHERE source = 'pvp' AND end_time IS NULL AND user_color = 'white'
+      AND move_deadline IS NOT NULL AND move_deadline <= ?`)
+    .all(new Date(now + MAX_WARN_LEAD_MS).toISOString()) as GameDbRow[];
+  for (const row of rows) {
+    try {
+      let session = pvpSessions.get(row.external_id);
+      if (!session) {
+        const fresh = hydratePvpSession(row);
+        if (!fresh || fresh.saved) continue;
+        session = fresh;
+      }
+      if (session.saved || !session.corrPeriodMs || session.deadline === null) continue;
+      if (session.chess.isGameOver()) continue; // ended by the move itself; checkPvpGameOver owns it
+      if (now >= session.deadline) {
+        if (!pvpSessions.has(row.external_id)) pvpSessions.set(row.external_id, session);
+        await expireIfDue(session, now);
+        out.ended++;
+        continue;
+      }
+      const left = session.deadline - now;
+      if (!session.deadlineWarned && left <= warnThresholdMs(session.corrPeriodMs)) {
+        session.deadlineWarned = true;
+        db.prepare(`UPDATE games SET deadline_warned = 1 WHERE external_id = ?`).run(session.external_id);
+        const toMove = session.chess.turn() === 'w' ? session.white : session.black;
+        const other = toMove === session.white ? session.black : session.white;
+        const gameId = rowIdFor(session.external_id, toMove.color);
+        if (gameId && !watching(toMove)) {
+          pushDeadlineSoon(toMove.user_id, { gameId, externalId: session.external_id, opponentName: other.display_name, timeLeftMs: left });
+        }
+        out.warned++;
+      }
+    } catch (err) {
+      console.warn('[corr-sweep]', row.external_id, err);
+    }
+  }
+  return out;
+}
+
+let sweepTimer: NodeJS.Timeout | null = null;
+export function startCorrespondenceSweep(): void {
+  if (sweepTimer) return;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try { await sweepCorrespondenceGames(); } catch (err) { console.warn('[corr-sweep]', err); }
+    finally { running = false; }
+  };
+  void tick();
+  sweepTimer = setInterval(() => { void tick(); }, SWEEP_INTERVAL_MS);
+  sweepTimer.unref();
 }
 
 function scoreFor(result: '1-0' | '0-1' | '1/2-1/2', color: 'white' | 'black'): 0 | 0.5 | 1 {
