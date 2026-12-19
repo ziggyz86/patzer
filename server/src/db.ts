@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { config } from './config.js';
 import { widenGamesSourceCheck } from './dbMigrations.js';
 import { HINT_LIMITS } from './types.js';
+import { BOARD_THEMES, DEFAULT_BOARD_THEME, DEFAULT_PIECE_SET, PIECE_SETS } from './appearance.js';
 
 export const db = new Database(config.dbPath);
 db.pragma('journal_mode = WAL');
@@ -147,6 +148,14 @@ ensureColumn('profiles', 'sound_set', `TEXT NOT NULL DEFAULT 'classic'`);
 // Move / capture / castle sounds: 'classic' = the synthesized wood knocks
 // (default, unchanged), 'board' = recordings of real pieces on a board.
 ensureColumn('profiles', 'move_sound_set', `TEXT NOT NULL DEFAULT 'classic'`);
+// Board and piece skins. piece_set has been in the schema since the start but
+// the API took any string, so a value outside the shipped sets (or a board or
+// set removed later) goes back to the default; otherwise the client's next
+// Settings save would fail validation.
+ensureColumn('profiles', 'piece_set', `TEXT NOT NULL DEFAULT '${DEFAULT_PIECE_SET}'`);
+const sqlList = (xs: readonly string[]) => xs.map((x) => `'${x}'`).join(', ');
+db.prepare(`UPDATE profiles SET piece_set = ? WHERE piece_set NOT IN (${sqlList(PIECE_SETS)})`).run(DEFAULT_PIECE_SET);
+db.prepare(`UPDATE profiles SET board_theme = ? WHERE board_theme NOT IN (${sqlList(BOARD_THEMES)})`).run(DEFAULT_BOARD_THEME);
 ensureColumn('games', 'opponent_user_id', `INTEGER REFERENCES users(id) ON DELETE SET NULL`);
 // PvP clock persistence — without these a refresh during a blitz game silently
 // reset both clocks to the time control's initial. last_move_at is needed so

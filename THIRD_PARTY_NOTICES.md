@@ -55,3 +55,35 @@ Run `npm ls --all --json` and a license auditor (e.g. `license-checker`) for the
 ## Vazirmatn font (SIL OFL 1.1)
 
 `web/src/assets/fonts/Vazirmatn-wght.woff2` is the variable webfont of [Vazirmatn](https://github.com/rastikerdar/vazirmatn), Copyright 2015 The Vazirmatn Project Authors, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org). It is used for the Persian interface. The full license text is next to the font in `web/src/assets/fonts/Vazirmatn-OFL.txt`; the font is bundled unmodified.
+
+## Board themes and piece sets (lichess)
+
+The image boards in `web/public/boards/` and the piece sets in `web/public/pieces/<set>/` are copied unmodified from [lichess-org/lila](https://github.com/lichess-org/lila) at commit [`5474991`](https://github.com/lichess-org/lila/tree/54749918facb37cac032feda8a8e62c3a14adae1), from `public/images/board/` and `public/piece/<set>/`. Authors and licenses are the ones lila's [`COPYING.md`](https://github.com/lichess-org/lila/blob/54749918facb37cac032feda8a8e62c3a14adae1/COPYING.md) gives; each file keeps its own license, not Patzer's MIT. Only sets with a license that allows redistribution were taken; lila's non-free and unlisted sets (alpha, chess7, companion, leipzig, reillycraig, riohacha, shahi-ivory-brown, governor, kosal, totoy, papercut) were left out, as were minimal-warmth (its SVGs embed `foreignObject`), mono (single-colour) and disguised.
+
+The sets under **CC BY-NC-SA** may not be used commercially. Patzer is non-commercial; a fork that charges for it must drop those sets.
+
+| Asset | Author | License |
+| --- | --- | --- |
+| Image boards: wood2, wood3, wood4, maple, maple2, marble, blue-marble, metal, leather, canvas (lila `canvas2`), green-plastic, newspaper, and their `thumbs/` swatches | the lila authors and [pirouetti](https://lichess.org/@/pirouetti) | [AGPLv3+](https://www.gnu.org/licenses/agpl-3.0.html) |
+| cburnett (default) | [Colin M.L. Burnett](https://en.wikipedia.org/wiki/User:Cburnett) | [GPLv2+](https://www.gnu.org/licenses/gpl-2.0.txt) |
+| merida | Armando Hernandez Marroquin | [GPLv2+](https://www.gnu.org/licenses/gpl-2.0.txt) |
+| mpchess | [Maxime Chupin](https://github.com/chupinmaxime) | [GPLv3+](https://www.gnu.org/licenses/gpl-3.0.html) |
+| letter | [usolando](https://lichess.org/@/usolando) | [AGPLv3+](https://www.gnu.org/licenses/agpl-3.0.html) |
+| pirouetti | [pirouetti](https://lichess.org/@/pirouetti) | [AGPLv3+](https://www.gnu.org/licenses/agpl-3.0.html) |
+| pixel | therealqtpi | [AGPLv3+](https://www.gnu.org/licenses/agpl-3.0.html) |
+| chessnut | [Alexis Luengas](https://github.com/LexLuengas/chessnut-pieces) | [Apache 2.0](https://github.com/LexLuengas/chessnut-pieces/blob/master/LICENSE.txt) |
+| fantasy, spatial, celtic | [Maurizio Monge](https://github.com/maurimo/chess-art) | [MIT](https://github.com/maurimo/chess-art/blob/main/LICENSE) |
+| rhosgfx | [RhosGFX](https://rhosgfx.itch.io/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| kiwen-suwi | [neverRare](https://github.com/neverRare) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| firi | [James Faure](https://github.com/jfaure/Firi-pieceset) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| shapes | [flugsio](https://github.com/flugsio/chess_shapes) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| staunty, cardinal, tatiana, maestro, fresca, gioco, dubrovny, icpieces | sadsnake1 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| california | [Jerry S.](https://sites.google.com/view/jerrychess/home) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| caliente | [avi](https://github.com/avi-0/caliente) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| cooke | [fejfar](https://github.com/fejfar) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| anarcandy | [caderek](https://github.com/caderek) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| horsey | cham, michael1241 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| chessboart | [Michał Fudalej / ChessboArt](https://chessboart.com) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| xkcd | [Randall Munroe](https://xkcd.com/about) | [CC BY-NC-SA 2.5](https://xkcd.com/license.html) |
+
+The flat-colour boards (green, wood, blue, brown, purple, grey, olive, sand) are drawn by Patzer's own CSS from two colours each and need no credit.

@@ -209,3 +209,22 @@ describe('Settings → avatar tooltips', () => {
     expect(within(renardBtn).getByRole('tooltip', { hidden: true }).textContent).toBe('Renard');
   });
 });
+
+describe('Settings → board and pieces', () => {
+  it('saves a picked board and piece set at once, keeping unsaved edits in the form', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Fox' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marble' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/settings/profile', { board_theme: 'marble' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Staunty' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/api/settings/profile', { piece_set: 'staunty' }));
+
+    await waitFor(() => expect(useAuth.getState().user?.profile).toMatchObject({ board_theme: 'marble', piece_set: 'staunty' }));
+    expect(document.documentElement.style.getPropertyValue('--board-image')).toContain('/boards/marble.jpg');
+    expect(document.getElementById('piece-set-css')?.textContent).toContain('/pieces/staunty/');
+    expect(screen.getByRole('button', { name: 'Marble' }).getAttribute('aria-pressed')).toBe('true');
+    // The avatar pick is still pending for the Save button.
+    expect(screen.getAllByTitle('Fox').find((el) => el.tagName === 'DIV')?.textContent).toBe('🦊');
+  });
+});
