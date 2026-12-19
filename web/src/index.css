@@ -65,43 +65,70 @@ cg-board {
   text-align: right;
 }
 
+/* Board skin. web/src/lib/boardStyles.ts sets these variables on <html> for
+   the profile's board theme, so every board in the app follows it; the
+   `board-theme-<name>` wrappers on pages are kept for older markup but no
+   longer style anything. The defaults below are the green board.
+   Highlights and coordinates read the same variables so each theme can tune
+   them where the defaults don't stand out. */
+:root {
+  --board-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2' shape-rendering='crispEdges'><rect width='2' height='2' fill='%23eeeed2'/><rect x='1' width='1' height='1' fill='%23769656'/><rect y='1' width='1' height='1' fill='%23769656'/></svg>");
+  --board-size: 25% 25%;
+  --hl-last: rgba(255, 235, 59, 0.40);
+  --hl-last-dest: rgba(255, 235, 59, 0.55);
+  --hl-selected: rgba(20, 85, 30, 0.5);
+  --hl-dest: rgba(20, 85, 30, 0.5);
+  --coord-on-light: #769656;
+  --coord-on-dark: #eeeed2;
+  --coord-shadow: none;
+}
+.cg-wrap cg-board {
+  background-image: var(--board-image) !important;
+  background-size: var(--board-size) !important;
+  background-repeat: repeat !important;
+  background-position: 0 0 !important;
+}
+
 /* Last-move highlight — translucent yellow (chess.com's actual color),
    distinct from the gold accent reserved for nav + focus rings. */
 cg-board square.last-move {
-  background-color: rgba(255, 235, 59, 0.40) !important;
+  background-color: var(--hl-last) !important;
   animation: last-move-pulse 360ms ease-out;
 }
 cg-board square.last-move.move-dest,
 cg-board square.last-move.premove-dest {
-  background-color: rgba(255, 235, 59, 0.55) !important;
+  background-color: var(--hl-last-dest) !important;
 }
 
 @keyframes last-move-pulse {
-  0%   { background-color: rgba(255, 235, 59, 0.65) !important; }
-  100% { background-color: rgba(255, 235, 59, 0.40) !important; }
+  0%   { background-color: rgba(255, 235, 59, 0.65); }
+  100% { background-color: var(--hl-last); }
 }
 
-/* Board themes — overlay an inline-SVG checkerboard on top of cg-board. The
-   SVG describes one 2×2 unit (one light, one dark square in each corner);
-   tiled at 25% × 25% it yields a clean 8×8 axis-aligned board.
-   Default is "green" (chess.com's canonical theme). */
-.board-theme-wood cg-board {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2' shape-rendering='crispEdges'><rect width='2' height='2' fill='%23f0d9b5'/><rect x='1' width='1' height='1' fill='%23b58863'/><rect y='1' width='1' height='1' fill='%23b58863'/></svg>") !important;
-  background-size: 25% 25% !important;
-  background-repeat: repeat !important;
-  background-position: 0 0 !important;
+.cg-wrap cg-board square.selected { background-color: var(--hl-selected); }
+.cg-wrap cg-board square.move-dest {
+  background: radial-gradient(var(--hl-dest) 22%, transparent 0);
 }
-.board-theme-green cg-board {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2' shape-rendering='crispEdges'><rect width='2' height='2' fill='%23eeeed2'/><rect x='1' width='1' height='1' fill='%23769656'/><rect y='1' width='1' height='1' fill='%23769656'/></svg>") !important;
-  background-size: 25% 25% !important;
-  background-repeat: repeat !important;
-  background-position: 0 0 !important;
+.cg-wrap cg-board square.oc.move-dest {
+  background: radial-gradient(transparent 0%, transparent 79%, var(--hl-dest) 80%);
 }
-.board-theme-blue cg-board {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2' shape-rendering='crispEdges'><rect width='2' height='2' fill='%23dee3e6'/><rect x='1' width='1' height='1' fill='%23788a94'/><rect y='1' width='1' height='1' fill='%23788a94'/></svg>") !important;
-  background-size: 25% 25% !important;
-  background-repeat: repeat !important;
-  background-position: 0 0 !important;
+.cg-wrap cg-board square.move-dest:hover { background: var(--hl-dest); }
+
+/* Coordinates take the colour of the opposite square. Ranks run up the left
+   edge and files along the bottom (see above), so for white the odd ones sit
+   on dark squares and for black the even ones do. */
+.cg-wrap coords coord { text-shadow: var(--coord-shadow); }
+.cg-wrap.orientation-white coords.ranks coord:nth-child(odd),
+.cg-wrap.orientation-white coords.files coord:nth-child(odd),
+.cg-wrap.orientation-black coords.ranks coord:nth-child(even),
+.cg-wrap.orientation-black coords.files coord:nth-child(even) {
+  color: var(--coord-on-dark);
+}
+.cg-wrap.orientation-white coords.ranks coord:nth-child(even),
+.cg-wrap.orientation-white coords.files coord:nth-child(even),
+.cg-wrap.orientation-black coords.ranks coord:nth-child(odd),
+.cg-wrap.orientation-black coords.files coord:nth-child(odd) {
+  color: var(--coord-on-light);
 }
 
 /* Chess pieces as icons outside a board (Learn section badges). chessground

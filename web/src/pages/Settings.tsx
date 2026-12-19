@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LANGUAGES, type Language } from '../lib/languages';
 import { Volume2, Save, User as UserIcon, Palette, Sparkles, Type, Check, Smile } from 'lucide-react';
 import { api } from '../api';
-import { useAuth, HINT_LIMITS, type HintPreferences, type Profile, type BoardTheme, type SiteTheme, type SoundSet, type MoveSoundSet } from '../state/auth';
+import { useAuth, HINT_LIMITS, type HintPreferences, type Profile, type BoardTheme, type PieceSet, type SiteTheme, type SoundSet, type MoveSoundSet } from '../state/auth';
 import { getVoices, onVoicesReady, speak } from '../lib/tts';
 import { moveSoundsReady, playSound, setMoveSoundSet, setSoundSet } from '../lib/sounds';
+import { applyBoardTheme, applyPieceSet, toBoardTheme, toPieceSet } from '../lib/boardStyles';
+
+// Dozens of previews; only Settings needs them.
+const BoardStylePicker = lazy(() => import('../components/BoardStylePicker'));
 
 export const AVATARS = [
   { emoji: '♟', key: 'pawn' },
@@ -47,7 +51,17 @@ export default function Settings() {
   const [hintTesting, setHintTesting] = useState(false);
   const [hintTestResult, setHintTestResult] = useState<{ depth: number; elapsed_ms: number; line_plies: number } | 'failed' | null>(null);
 
-  useEffect(() => { if (user) setForm({ ...user.profile }); }, [user]);
+  // Fields edited but not saved yet. A refreshed profile (the board pickers
+  // save straight away) must not wipe them.
+  const edited = useRef(new Set<keyof Profile>());
+  useEffect(() => {
+    if (!user) return;
+    setForm((f) => {
+      const next = { ...user.profile };
+      if (f) for (const k of edited.current) Object.assign(next, { [k]: f[k] });
+      return next;
+    });
+  }, [user]);
   useEffect(() => onVoicesReady(() => setVoices(getVoices())), []);
 
   if (!form) return null;
@@ -62,7 +76,25 @@ export default function Settings() {
 
   function set<K extends keyof Profile>(k: K, v: Profile[K]) {
     setForm((f) => f ? { ...f, [k]: v } : f);
+    edited.current.add(k);
     setSaved(false); setDirty(true);
+  }
+
+  // Board and pieces apply to every board at once and save on their own,
+  // without waiting for the Save button.
+  async function pickBoardStyle(patch: { board_theme: BoardTheme } | { piece_set: PieceSet }) {
+    if ('board_theme' in patch) applyBoardTheme(patch.board_theme); else applyPieceSet(patch.piece_set);
+    setForm((f) => f ? { ...f, ...patch } : f);
+    let saved = true;
+    try { await api.patch('/api/settings/profile', patch); } catch { saved = false; }
+    // Read the store after the request: a second quick pick may have landed.
+    const { user: u, setUser } = useAuth.getState();
+    if (!u) return;
+    if (saved) { setUser({ ...u, profile: { ...u.profile, ...patch } }); return; }
+    // Not saved: put the boards back the way the profile has them.
+    applyBoardTheme(u.profile.board_theme);
+    applyPieceSet(u.profile.piece_set);
+    setForm((f) => f ? { ...f, board_theme: u.profile.board_theme, piece_set: u.profile.piece_set } : f);
   }
 
   function setHintPreference<K extends keyof HintPreferences>(key: K, value: Profile[K]) {
@@ -111,6 +143,7 @@ export default function Settings() {
       blunder_warning: !!form.blunder_warning,
       kid_piece_emotions: !!form.kid_piece_emotions,
     });
+    edited.current.clear();
     await i18n.changeLanguage(form.language);
     await refresh();
     setSaved(true); setDirty(false);
@@ -264,14 +297,11 @@ export default function Settings() {
               ))}
             </div>
           </div>
-          <div>
-            <label className="label mb-2 block">{t('settings.boardTheme')}</label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {(['wood','green','blue'] as BoardTheme[]).map((th) => (
-                <BoardThemeOption key={th} value={th} selected={form.board_theme === th} onPick={() => set('board_theme', th)} label={t(`settings.board${th[0]!.toUpperCase()}${th.slice(1)}`)} />
-              ))}
-            </div>
-          </div>
+          <Suspense fallback={<div className="h-40" />}>
+            <BoardStylePicker boardTheme={toBoardTheme(form.board_theme)} pieceSet={toPieceSet(form.piece_set)}
+              onBoardTheme={(th) => void pickBoardStyle({ board_theme: th })}
+              onPieceSet={(ps) => void pickBoardStyle({ piece_set: ps })} />
+          </Suspense>
         </div>
       </section>
 
@@ -519,35 +549,6 @@ function SiteThemeOption({ value, selected, onPick, label }: { value: SiteTheme;
           <div className="bg-cream"><div className="m-2 h-1 w-8 rounded bg-ink-300" /></div>
           <div className="bg-ink-900"><div className="m-2 h-1 w-8 rounded bg-ink-600" /></div>
         </div>}
-        {selected && (
-          <div className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent-500 text-white shadow">
-            <Check className="h-3 w-3" />
-          </div>
-        )}
-      </div>
-      <div className="mt-2">{label}</div>
-    </button>
-  );
-}
-
-function BoardThemeOption({ value, selected, onPick, label }: { value: BoardTheme; selected: boolean; onPick: () => void; label: string }) {
-  const colors = {
-    wood:  { l: '#f0d9b5', d: '#b58863' },
-    green: { l: '#eeeed2', d: '#769656' },
-    blue:  { l: '#dee3e6', d: '#788a94' },
-  }[value];
-  return (
-    <button type="button" onClick={onPick}
-      className={`group relative overflow-hidden rounded-xl border p-2 text-xs font-medium transition-all
-        ${selected ? 'border-ink-900 ring-2 ring-accent-500/30 dark:border-cream' : 'border-ink-200 hover:border-ink-300 dark:border-ink-700 dark:hover:border-ink-600'}`}>
-      <div className="relative">
-        <div className="grid aspect-square w-full grid-cols-8 grid-rows-8 overflow-hidden rounded-lg shadow-inner">
-          {Array.from({ length: 64 }).map((_, i) => {
-            const x = i % 8; const y = Math.floor(i / 8);
-            const isDark = (x + y) % 2 === 1;
-            return <div key={i} style={{ background: isDark ? colors.d : colors.l }} />;
-          })}
-        </div>
         {selected && (
           <div className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent-500 text-white shadow">
             <Check className="h-3 w-3" />

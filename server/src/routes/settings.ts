@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../db.js';
 import { requireAuth } from '../auth/middleware.js';
 import { HINT_LIMITS, LANGUAGES, type Profile } from '../types.js';
+import { BOARD_THEMES, PIECE_SETS } from '../appearance.js';
 import { hintBudget, searchHint } from '../chess/hintSearch.js';
 import { StockfishEngine } from '../chess/stockfish.js';
 
@@ -33,8 +34,8 @@ const profileSchema = z.object({
   tts_voice: z.string().nullable().optional(),
   tts_rate: z.number().min(0.5).max(2).optional(),
   tts_pitch: z.number().min(0).max(2).optional(),
-  board_theme: z.enum(['wood', 'green', 'blue']).optional(),
-  piece_set: z.string().optional(),
+  board_theme: z.enum(BOARD_THEMES).optional(),
+  piece_set: z.enum(PIECE_SETS).optional(),
   site_theme: z.enum(['light', 'dark', 'auto']).optional(),
   blunder_warning: z.boolean().optional(),
   sound_enabled: z.boolean().optional(),

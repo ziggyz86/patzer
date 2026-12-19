@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from './state/auth';
 import { useLobby } from './state/lobby';
 import { setMoveSoundSet, setSoundEnabled, setSoundSet, unlockAudio } from './lib/sounds';
+import { applyBoardTheme, applyPieceSet } from './lib/boardStyles';
 import Layout from './components/Layout';
 import Setup from './pages/Setup';
 import Login from './pages/Login';
@@ -137,6 +138,11 @@ export default function App() {
     }
     return undefined;
   }, [user?.profile?.site_theme]);
+
+  // Board and piece skins apply app-wide: CSS variables and one generated
+  // stylesheet on the document, so every board follows the profile.
+  useEffect(() => { applyBoardTheme(user?.profile?.board_theme); }, [user?.profile?.board_theme]);
+  useEffect(() => { applyPieceSet(user?.profile?.piece_set); }, [user?.profile?.piece_set]);
 
   if (loading) {
     return (

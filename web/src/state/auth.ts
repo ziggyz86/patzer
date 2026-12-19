@@ -7,7 +7,8 @@ export type { Language };
 export type Audience = 'kid' | 'beginner' | 'intermediate' | 'advanced';
 export type CoachBehavior = 'silent' | 'on_demand' | 'always_on_pedagogical';
 
-export type BoardTheme = 'wood' | 'green' | 'blue';
+import type { BoardTheme, PieceSet } from '../lib/boardStyles';
+export type { BoardTheme, PieceSet };
 export type SiteTheme = 'light' | 'dark' | 'auto';
 export type SoundSet = 'classic' | 'soft';
 export type MoveSoundSet = 'classic' | 'board';
@@ -32,7 +33,7 @@ export interface Profile extends HintPreferences {
   tts_rate: number;
   tts_pitch: number;
   board_theme: BoardTheme;
-  piece_set: string;
+  piece_set: PieceSet;
   site_theme: SiteTheme;
   blunder_warning: number;
   sound_enabled: number;
