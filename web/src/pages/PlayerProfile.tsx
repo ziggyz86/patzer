@@ -12,8 +12,9 @@ import { api } from '../api';
 import { useAuth } from '../state/auth';
 import { useLobby } from '../state/lobby';
 import { cn, fmtTimeControl } from '../lib/utils';
+import { CORRESPONDENCE_TCS, timeControlLabel } from '../lib/correspondence';
 
-const TIME_CONTROLS = ['untimed', 'bullet', 'blitz', 'rapid', 'classical'] as const;
+const TIME_CONTROLS = ['untimed', 'bullet', 'blitz', 'rapid', 'classical', ...CORRESPONDENCE_TCS] as const;
 const TIME_CLASSES = ['bullet', 'blitz', 'rapid', 'daily'] as const;
 
 interface Rating {
@@ -310,7 +311,7 @@ function ChallengeBox({ toUserId, displayName, onPlay }: { toUserId: number; dis
             onChange={(e) => setTc(e.target.value as typeof TIME_CONTROLS[number])}
             className="w-full rounded-lg border border-chesscom-200 bg-white px-3 py-2 text-sm outline-none focus:border-board-dark dark:border-chesscom-700 dark:bg-chesscom-800"
           >
-            {TIME_CONTROLS.map((tt) => <option key={tt} value={tt}>{t(`play.tc.${tt}`, { defaultValue: tt })}</option>)}
+            {TIME_CONTROLS.map((tt) => <option key={tt} value={tt}>{timeControlLabel(t, tt)}</option>)}
           </select>
         </div>
         <button

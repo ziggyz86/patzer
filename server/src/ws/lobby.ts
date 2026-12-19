@@ -6,6 +6,10 @@ import type { AuthedUser } from '../types.js';
 
 // In-memory presence: user_id → set of connected lobby WebSockets.
 const presence = new Map<number, Set<WebSocket>>();
+// Lobby sockets whose page is in the background (the page reports
+// visibilitychange). A phone keeps the socket of a backgrounded tab open for
+// a while, but nobody is looking at it.
+const hidden = new WeakSet<WebSocket>();
 
 function parseCookies(header: string | undefined): Record<string, string> {
   if (!header) return {};
@@ -21,6 +25,15 @@ function parseCookies(header: string | undefined): Record<string, string> {
 export function isOnline(userId: number): boolean {
   const set = presence.get(userId);
   return !!set && set.size > 0;
+}
+
+/** Has the user an app page open and in front of them? When so, the in-app
+ *  challenge modal does the job and a push would only duplicate it. */
+export function hasVisibleLobby(userId: number): boolean {
+  const set = presence.get(userId);
+  if (!set) return false;
+  for (const ws of set) if (ws.readyState === ws.OPEN && !hidden.has(ws)) return true;
+  return false;
 }
 
 export function onlineUserIds(): number[] {
@@ -78,6 +91,13 @@ function handleConnection(ws: WebSocket, user: AuthedUser) {
   ws.send(JSON.stringify({ type: 'lobby_hello', user_id: user.id }));
   ws.send(JSON.stringify({ type: 'presence_update', online: onlineUserIds() }));
   broadcastPresence();
+
+  ws.on('message', (raw) => {
+    let msg: { type?: unknown; visible?: unknown };
+    try { msg = JSON.parse(raw.toString()); } catch { return; }
+    if (msg.type !== 'visibility') return;
+    if (msg.visible === false) hidden.add(ws); else hidden.delete(ws);
+  });
 
   ws.on('close', () => {
     set!.delete(ws);

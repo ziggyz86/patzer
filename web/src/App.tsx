@@ -30,6 +30,7 @@ import IncomingChallengeModal from './components/IncomingChallengeModal';
 import CommandPalette from './components/CommandPalette';
 import ShortcutsModal from './components/ShortcutsModal';
 import { LogoMark } from './components/Logo';
+import { resyncPushSubscription } from './lib/push';
 
 export default function App() {
   const { loading, setupRequired, user, refresh } = useAuth();
@@ -53,6 +54,9 @@ export default function App() {
     return () => { /* keep connection during navigation; disconnect on logout */ };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.profile.sound_enabled, user?.profile.sound_set, user?.profile.move_sound_set]);
+
+  // A browser subscribed to notifications follows whoever signs in on it.
+  useEffect(() => { if (user) void resyncPushSubscription(); }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Unlock Web Audio on first user interaction (browser policy)
   useEffect(() => {

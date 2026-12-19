@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../state/auth';
+import YourGames from '../components/YourGames';
 import { api } from '../api';
 import { fmtAccuracy, fmtTimeControl } from '../lib/utils';
 import { gamesListRefresh } from '../lib/gamesRefresh';
@@ -89,6 +90,8 @@ export default function Home() {
         stats={stats ?? null}
         tagline={t('app.tagline')}
       />
+
+      <YourGames />
 
       <ContinueRow
         goals={planData?.goals ?? null}

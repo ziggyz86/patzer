@@ -47,6 +47,13 @@ services:
       - ADMIN_USERNAME=${ADMIN_USERNAME:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - ADMIN_PASSWORD_FILE=${ADMIN_PASSWORD_FILE:-}
+      # Web Push (phone notifications). The key pair is generated on first run
+      # and kept in the data volume; VAPID_SUBJECT is the contact the push
+      # services see (mailto: or https:, defaults to an https PUBLIC_BASE_URL).
+      # Set both keys only to bring your own pair.
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
       # PORT/HOST/DB_PATH/STOCKFISH_PATH have sensible defaults baked into the image.
     labels:
       # Opt this container in to the (label-enabled) Watchtower on the host, so

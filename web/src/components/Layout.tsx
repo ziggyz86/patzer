@@ -13,6 +13,19 @@ import { LANGUAGES, normalizeLanguage, isRtl } from '../lib/languages';
 import { endSession } from '../lib/logout';
 import { useIsFill, useIsImmersive } from '../state/immersive';
 import { useAuthConfig } from '../lib/useAuthConfig';
+import { useOngoingGames, useOngoingGamesPolling } from '../state/games';
+
+// Games waiting on your move, on the Play entry. A <b>, not a <span>: the
+// label is the link's only span.
+function NavBadge({ count, className }: { count?: number; className?: string }) {
+  if (!count) return null;
+  return (
+    <b className={cn('inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-bad px-1.5 text-[11px] font-bold leading-none text-white', className)}
+       aria-label={String(count)}>
+      {count > 9 ? '9+' : count}
+    </b>
+  );
+}
 
 // Layout — chess.com style: on a desktop a dark sidebar down the left with
 // the logo, every destination (icon and title) and the account at the bottom;
@@ -38,6 +51,8 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
   // A game on a phone fills the screen with its own bottom bar.
   const immersive = useIsImmersive();
   const fill = useIsFill();
+  useOngoingGamesPolling(!!user);
+  const yourTurn = useOngoingGames((s) => s.yourTurn);
 
   useEffect(() => {
     api.get<{ version: string }>('/api/meta')
@@ -56,7 +71,7 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
     nav('/login');
   }
 
-  function SideItem({ to, icon: Icon, label }: { to: string; icon: React.ElementType; label: string }) {
+  function SideItem({ to, icon: Icon, label, badge }: { to: string; icon: React.ElementType; label: string; badge?: number }) {
     return (
       <NavLink
         to={to}
@@ -71,11 +86,12 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
       >
         <Icon className="h-6 w-6 shrink-0" strokeWidth={2.2} />
         <span className="min-w-0 truncate">{label}</span>
+        <NavBadge count={badge} className="ml-auto" />
       </NavLink>
     );
   }
 
-  function MobileNavItem({ to, icon: Icon, label }: { to: string; icon: React.ElementType; label: string }) {
+  function MobileNavItem({ to, icon: Icon, label, badge }: { to: string; icon: React.ElementType; label: string; badge?: number }) {
     return (
       <NavLink
         to={to}
@@ -91,13 +107,14 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
       >
         <Icon className="h-4 w-4" />
         <span>{label}</span>
+        <NavBadge count={badge} className="ml-auto" />
       </NavLink>
     );
   }
 
-  const destinations: { to: string; icon: React.ElementType; label: string }[] = [
+  const destinations: { to: string; icon: React.ElementType; label: string; badge?: number }[] = [
     { to: '/', icon: Home, label: t('app.home') },
-    { to: '/play', icon: Swords, label: t('home.playTitle') },
+    { to: '/play', icon: Swords, label: t('home.playTitle'), badge: yourTurn },
     { to: '/review', icon: BookOpen, label: t('home.reviewTitle') },
     { to: '/insights', icon: BarChart3, label: t('insights.title', { defaultValue: 'Insights' }) },
     { to: '/train', icon: Target, label: t('train.nav', { defaultValue: 'Train' }) },
@@ -240,7 +257,7 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
             )}
             <nav className="space-y-1">
               <MobileNavItem to="/" icon={Home} label={t('app.home')} />
-              <MobileNavItem to="/play" icon={Swords} label={t('home.playTitle')} />
+              <MobileNavItem to="/play" icon={Swords} label={t('home.playTitle')} badge={yourTurn} />
               <MobileNavItem to="/review" icon={BookOpen} label={t('home.reviewTitle')} />
               <MobileNavItem to="/insights" icon={BarChart3} label={t('insights.title', { defaultValue: 'Insights' })} />
               <MobileNavItem to="/train" icon={Target} label={t('train.nav', { defaultValue: 'Train' })} />
@@ -314,7 +331,7 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
           data-testid="tab-bar"
         >
           <div className="mx-auto flex h-16 max-w-xl items-stretch">
-            {destinations.filter((d) => ['/', '/play', '/review', '/learn'].includes(d.to)).map(({ to, icon: Icon, label }) => (
+            {destinations.filter((d) => ['/', '/play', '/review', '/learn'].includes(d.to)).map(({ to, icon: Icon, label, badge }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -326,7 +343,10 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
               >
                 {({ isActive }) => (
                   <>
-                    <Icon className={cn('h-6 w-6', isActive && 'text-green-400')} strokeWidth={2.2} />
+                    <div className="relative">
+                      <Icon className={cn('h-6 w-6', isActive && 'text-green-400')} strokeWidth={2.2} />
+                      <NavBadge count={badge} className="absolute -right-3 -top-1.5" />
+                    </div>
                     <span className="max-w-full truncate px-1">{label}</span>
                   </>
                 )}

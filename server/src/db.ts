@@ -420,6 +420,39 @@ ensureColumn('users', 'created_via', "TEXT NOT NULL DEFAULT 'password'");
 // that has an analysis row but no cached review yet. No dedicated column is
 // needed: `analyses.prose_json` is the cache and its absence is the work queue.
 
+// Correspondence PvP and asynchronous offers. `move_deadline` (ISO) is when the
+// side to move of a days-per-move game loses on time; `deadline_warned`
+// latches the one "deadline approaching" push. A draw offer or takeback
+// request ('white' / 'black', whoever made it) used to live only in the play
+// session, so it vanished once both players had been gone a while — fine for
+// a blitz game, not for one where the answer may come tomorrow.
+ensureColumn('games', 'move_deadline', 'TEXT');
+ensureColumn('games', 'deadline_warned', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('games', 'draw_offer', 'TEXT');
+ensureColumn('games', 'takeback_request', 'TEXT');
+db.exec(`CREATE INDEX IF NOT EXISTS idx_games_move_deadline ON games(move_deadline)
+         WHERE move_deadline IS NOT NULL AND end_time IS NULL`);
+
+// Web Push. One row per browser subscription (a device can hold one per
+// site); `endpoint` is the push service URL and identifies it. Rows the push
+// service answers 404/410 for are deleted (push/send.ts). Per-user event
+// toggles live in push_prefs as JSON so a new event needs no migration.
+db.exec(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_success_at TEXT
+)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)`);
+db.exec(`CREATE TABLE IF NOT EXISTS push_prefs (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  prefs_json TEXT NOT NULL DEFAULT '{}'
+)`);
+
 // Open signup defaults ON — the operator explicitly wants family members to
 // self-register. Admins can flip it off from the Admin → System console. Seeded
 // only when absent so a deliberate later 'off' survives restarts.
@@ -432,10 +465,12 @@ db.prepare(`UPDATE goals SET status='expired' WHERE status='active' AND complete
 db.prepare(`DELETE FROM sessions WHERE expires_at < datetime('now')`).run();
 // Sweep stale challenges on startup. Pending challenges older than 15 minutes
 // are noise — most senders have closed the tab and the recipient never saw it.
+// A correspondence challenge waits a week: its recipient may be asleep.
 // A read-time filter (in challenges.ts) handles fresh installs; the sweep keeps
 // the table from growing unbounded.
 db.prepare(`UPDATE challenges SET status = 'expired'
-            WHERE status = 'pending' AND created_at < datetime('now','-15 minutes')`).run();
+            WHERE status = 'pending'
+              AND created_at < datetime('now', CASE WHEN time_control LIKE 'corr%' THEN '-7 days' ELSE '-15 minutes' END)`).run();
 
 export function getSetting(key: string): string | null {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;

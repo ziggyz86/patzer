@@ -6,6 +6,7 @@ import { api } from '../api';
 import { useAuth, HINT_LIMITS, type HintPreferences, type Profile, type BoardTheme, type SiteTheme, type SoundSet, type MoveSoundSet } from '../state/auth';
 import { getVoices, onVoicesReady, speak } from '../lib/tts';
 import { moveSoundsReady, playSound, setMoveSoundSet, setSoundSet } from '../lib/sounds';
+import NotificationSettings from '../components/NotificationSettings';
 
 export const AVATARS = [
   { emoji: '♟', key: 'pawn' },
@@ -466,6 +467,8 @@ export default function Settings() {
           )}
         </div>
       </section>
+
+      <NotificationSettings />
 
       {/* Sticky save bar — uses position:sticky inside the form column so the
           mobile soft keyboard pushes the page (and the bar) up naturally rather
