@@ -1,11 +1,9 @@
-// Patzer wordmark + glyph. The glyph is a stylised knight head sitting inside
-// a rounded square (a nod to the "your chess in a Docker container" pitch).
-// Two-tone: amber ink on the brand surface. Render at any size; stroke widths
-// are normalised to 24-unit grid.
+// Wordmark + glyph. Render at any size.
 //
 // Usage:
 //   <LogoMark size={32} />
 //   <LogoLockup size={32} />   // mark + wordmark side by side
+import { useId } from 'react';
 import { cn } from '../lib/utils';
 import { APP_NAME } from '../lib/appName';
 
@@ -14,25 +12,34 @@ interface MarkProps {
   className?: string;
 }
 
+// The Ziggy Chess mark: a gold Z with a rook's battlements on a dark green
+// tile (the same drawing as web/public/icon.svg). Gradient ids are per
+// instance, since several marks can be on one page.
+const Z_PATH = 'M128 110 H176 V140 H232 V110 H280 V140 H336 V110 H384 V206 L228 334 H392 V402 H120 V340 L284 212 H128 Z';
+
 export function LogoMark({ size = 28, className }: MarkProps) {
+  const id = useId().replace(/:/g, '');
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="0 0 512 512"
       width={size}
       height={size}
       role="img"
       aria-label={APP_NAME}
       className={cn('shrink-0', className)}
     >
-      {/* Container square */}
-      <rect x="1" y="1" width="22" height="22" rx="5" className="fill-ink-900 dark:fill-cream" />
-      {/* Subtle "rack" shadow strip */}
-      <rect x="3" y="19" width="18" height="2" rx="1" className="fill-ink-700 dark:fill-ink-300" opacity="0.5" />
-      {/* Knight silhouette — minimal, monoline-friendly */}
-      <path
-        d="M9.2 5.5 c -0.6 0 -1.1 0.4 -1.4 1 l -0.7 1.6 c -0.1 0.3 -0.4 0.5 -0.7 0.5 H 5 c -0.5 0 -0.9 0.4 -0.9 0.9 v 1.8 c 0 0.4 0.3 0.7 0.7 0.7 H 6 l -0.4 1.5 c -0.2 0.7 0.2 1.4 0.9 1.6 l 0.7 0.2 c 0.6 0.1 1.2 -0.2 1.5 -0.7 l 0.5 -0.9 V 18 h 9 v -3.5 c 0 -3.6 -1.6 -6.4 -4.4 -8.1 l -0.6 -0.4 c -0.5 -0.3 -1.1 -0.5 -1.7 -0.5 H 9.2 z M 14.8 8.5 a 0.7 0.7 0 1 1 0 1.4 a 0.7 0.7 0 0 1 0 -1.4 z"
-        className="fill-amber-400 dark:fill-amber-500"
-      />
+      <defs>
+        <linearGradient id={`${id}-bg`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#3a6b45" /><stop offset="1" stopColor="#132a1c" />
+        </linearGradient>
+        <linearGradient id={`${id}-gold`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffe9a8" /><stop offset=".5" stopColor="#ffc23d" /><stop offset="1" stopColor="#e58e00" />
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill={`url(#${id}-bg)`} />
+      <path d={Z_PATH} transform="translate(6 10)" fill="#000" opacity=".35" />
+      <path d={Z_PATH} fill={`url(#${id}-gold)`} stroke="#6b3d00" strokeWidth="10" strokeLinejoin="round" />
+      <path d="M146 158 H366" stroke="#fff6d6" strokeWidth="8" strokeLinecap="round" opacity=".6" />
     </svg>
   );
 }
