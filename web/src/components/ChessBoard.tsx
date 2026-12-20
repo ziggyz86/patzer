@@ -4,6 +4,7 @@ import type { Api as CgApi } from 'chessground/api';
 import type { Config } from 'chessground/config';
 import type { Key, Color } from 'chessground/types';
 import { Chess } from 'chess.js';
+import { captureWeight, detectCapture } from '../lib/captureFx';
 
 interface Props {
   fen: string;
@@ -33,6 +34,14 @@ export default function ChessBoard({
   const ref = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<CgApi | null>(null);
   const [promotion, setPromotion] = useState<{ from: string; to: string; color: 'white' | 'black' } | null>(null);
+  // Capture bursts on screen; each removes itself when its animation is done.
+  const [bursts, setBursts] = useState<{ id: number; square: string; weight: 1 | 2 | 3 | 4 }[]>([]);
+  const [shake, setShake] = useState(0);
+  const prevFenRef = useRef(fen);
+  const burstId = useRef(0);
+  const timers = useRef<number[]>([]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)); };
 
   // chessground's events.after closure is fixed at mount, so without these
   // refs `needsPromotion` would see the start FEN every move — a pawn pushing
@@ -89,10 +98,8 @@ export default function ChessBoard({
       orientation,
       turnColor,
       coordinates: true,
-      // No slide animation. In a real game the 200ms tween is dead time: you
-      // see the piece arrive later than the board already knows, and on a fast
-      // time control that reads as lag. Pieces appear where they are.
-      animation: { enabled: false, duration: 0 },
+      // Moves slide (chessground eases in and out); set per sync below.
+      animation: { enabled: !reducedMotion(), duration: reducedMotion() ? 0 : SLIDE_MS },
       highlight: { lastMove: true, check: true },
       movable: {
         ...(movable
@@ -141,9 +148,23 @@ export default function ChessBoard({
   // Sync on prop changes (also when resetKey bumps — used to roll back illegal/cancelled moves)
   useEffect(() => {
     if (!apiRef.current) return;
-    const slide = animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const still = reducedMotion();
+    // `animate` asks for a slower, easier-to-follow slide (the puzzle refutation).
+    const slideMs = still ? 0 : animate ? 320 : SLIDE_MS;
+    const capture = still ? null : detectCapture(prevFenRef.current, fen, lastMove);
+    prevFenRef.current = fen;
+    if (capture) {
+      // Burst when the piece lands, not when it sets off.
+      const id = ++burstId.current;
+      const weight = captureWeight(capture.piece);
+      later(() => {
+        setBursts((b) => [...b, { id, square: capture.square, weight }]);
+        if (weight === 4) setShake(id);
+        later(() => setBursts((b) => b.filter((x) => x.id !== id)), 900);
+      }, Math.max(0, slideMs - 40));
+    }
     apiRef.current.set({
-      animation: { enabled: slide, duration: slide ? 320 : 0 },
+      animation: { enabled: slideMs > 0, duration: slideMs },
       highlight: { custom: new Map(Object.entries(squareClasses ?? {}) as [Key, string][]) },
       fen,
       orientation,
@@ -183,7 +204,12 @@ export default function ChessBoard({
 
   return (
     <div className="relative" dir="ltr">
-      <div ref={ref} style={style} />
+      <div ref={ref} style={style} className={shake ? 'capture-shake' : undefined} onAnimationEnd={(e) => { if (e.animationName === 'cap-shake') setShake(0); }} />
+      {bursts.length > 0 && (
+        <div className="pointer-events-none absolute left-0 top-0" style={style} aria-hidden="true">
+          {bursts.map((b) => <CaptureBurst key={b.id} square={b.square} weight={b.weight} orientation={orientation} />)}
+        </div>
+      )}
       {promotion && (
         <PromotionPicker
           color={promotion.color}
@@ -193,6 +219,28 @@ export default function ChessBoard({
           onCancel={cancelPromotion}
         />
       )}
+    </div>
+  );
+}
+
+const SLIDE_MS = 240;
+const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+/** Flash, ring and sparks on a captured piece's square; bigger for bigger pieces. */
+function CaptureBurst({ square, weight, orientation }: { square: string; weight: 1 | 2 | 3 | 4; orientation: 'white' | 'black' }) {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  const col = orientation === 'white' ? file : 7 - file;
+  const row = orientation === 'white' ? 7 - rank : rank;
+  const sparks = 4 + weight * 2;
+  return (
+    <div className={`capture-burst capture-w${weight}`} style={{ left: `${col * 12.5}%`, top: `${row * 12.5}%` }}>
+      <span className="capture-flash" />
+      <span className="capture-ring" />
+      {weight >= 3 && <span className="capture-ring capture-ring-late" />}
+      {Array.from({ length: sparks }, (_, i) => (
+        <span key={i} className="capture-spark" style={{ '--a': `${(360 / sparks) * i + (i % 2 ? 8 : -8)}deg` } as React.CSSProperties} />
+      ))}
     </div>
   );
 }
