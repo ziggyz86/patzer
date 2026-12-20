@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/middleware.js';
 import { vapidDetails } from '../push/vapid.js';
 import { sendToUser } from '../push/send.js';
+import { APP_NAME } from '../branding.js';
 import {
   PUSH_EVENTS, deleteSubscription, deleteSubscriptionByEndpoint, prefsOf, savePrefs, saveSubscription, subscriptionsOf,
 } from '../push/store.js';
@@ -80,7 +81,7 @@ router.patch('/prefs', async (c) => {
 router.post('/test', async (c) => {
   const me = c.get('user');
   const summary = await sendToUser(me.id, 'test', {
-    title: 'Patzer notifications work',
+    title: `${APP_NAME} notifications work`,
     body: `This is how a move from a friend will reach you, ${me.profile.display_name}`,
     url: '/settings',
     tag: 'test',

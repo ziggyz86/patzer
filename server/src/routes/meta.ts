@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { config } from '../config.js';
 import { checkForUpdate, updateCheckEnabled } from '../updates.js';
 import { availableMaiaLevels } from '../chess/maia.js';
+import { APP_NAME } from '../branding.js';
 
 const router = new Hono();
 
@@ -28,7 +29,7 @@ function readChangelog(): string {
 }
 
 router.get('/', (c) => {
-  return c.json({ version: readVersion(), name: 'chess' });
+  return c.json({ version: readVersion(), name: 'chess', app_name: APP_NAME });
 });
 
 // Is there a newer release than the one we're running? Answers from a cache

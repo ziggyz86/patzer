@@ -7,6 +7,7 @@
 //   <LogoMark size={32} />
 //   <LogoLockup size={32} />   // mark + wordmark side by side
 import { cn } from '../lib/utils';
+import { APP_NAME } from '../lib/appName';
 
 interface MarkProps {
   size?: number;
@@ -20,7 +21,7 @@ export function LogoMark({ size = 28, className }: MarkProps) {
       width={size}
       height={size}
       role="img"
-      aria-label="Patzer"
+      aria-label={APP_NAME}
       className={cn('shrink-0', className)}
     >
       {/* Container square */}
@@ -49,7 +50,7 @@ export function LogoLockup({ size = 28, className, wordmarkOnly }: LockupProps) 
         className="font-semibold tracking-tight text-ink-900 dark:text-cream"
         style={{ fontSize: Math.round(size * 0.62) }}
       >
-        Patzer
+        {APP_NAME}
       </span>
     </span>
   );

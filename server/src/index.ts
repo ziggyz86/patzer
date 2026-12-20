@@ -127,6 +127,7 @@ app.route('/api/pvp', pvpRoutes);
 
 // In production, serve the built web app
 import { existsSync, readFileSync } from 'node:fs';
+import { brandIndexHtml, brandManifest } from './branding.js';
 import { resolve, extname, join } from 'node:path';
 const WEB_DIST = resolve(config.projectRoot, 'web', 'dist');
 const MIME: Record<string, string> = {
@@ -161,8 +162,11 @@ if (existsSync(WEB_DIST)) {
     const ext = extname(path);
     const mime = MIME[ext] ?? 'application/octet-stream';
     const body = readFileSync(abs);
-    if (NO_CACHE.has(path)) return c.body(body, 200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
-    return c.body(body, 200, { 'Content-Type': mime });
+    const headers: Record<string, string> = NO_CACHE.has(path) ? { 'Content-Type': mime, 'Cache-Control': 'no-cache' } : { 'Content-Type': mime };
+    // The app's name (APP_NAME) goes into the page title and the installed app.
+    if (path === '/index.html') return c.body(brandIndexHtml(body.toString('utf8')), 200, headers);
+    if (path === '/manifest.webmanifest') return c.body(brandManifest(body.toString('utf8')), 200, headers);
+    return c.body(body, 200, headers);
   });
 }
 

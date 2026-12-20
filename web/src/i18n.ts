@@ -11,6 +11,7 @@ import uk from './locales/uk.json';
 import ar from './locales/ar.json';
 import fa from './locales/fa.json';
 import { LANGUAGE_CODES, isRtl } from './lib/languages';
+import { brandStrings } from './lib/appName';
 
 // Arabic and Persian read right to left. Restore LTR when switching back.
 i18n.on('languageChanged', (language) => {
@@ -23,7 +24,7 @@ void i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: { en: { translation: en }, bg: { translation: bg }, es: { translation: es }, de: { translation: de }, ru: { translation: ru }, fr: { translation: fr }, uk: { translation: uk }, ar: { translation: ar }, fa: { translation: fa } },
+    resources: { en: { translation: brandStrings(en) }, bg: { translation: bg }, es: { translation: es }, de: { translation: de }, ru: { translation: ru }, fr: { translation: fr }, uk: { translation: uk }, ar: { translation: ar }, fa: { translation: fa } },
     fallbackLng: 'en',
     supportedLngs: [...LANGUAGE_CODES],
     interpolation: { escapeValue: false },

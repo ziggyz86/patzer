@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { db, getSetting, setSetting } from '../db.js';
 import { config } from '../config.js';
+import { APP_NAME } from '../branding.js';
 import { updateCheckEnabled, setUpdateCheckEnabled } from '../updates.js';
 import { requireAdmin } from '../auth/middleware.js';
 import { hashPassword } from '../auth/passwords.js';
@@ -414,9 +415,9 @@ router.post('/test/email', async (c) => {
   if (!conn.ok) return c.json({ ok: false, error: conn.error ?? 'connection_failed' });
   const res = await sendMail({
     to: parsed.data.to,
-    subject: 'Patzer SMTP test',
-    text: 'This is a test email from your Patzer server. SMTP is working.',
-    html: '<p>This is a test email from your <b>Patzer</b> server. SMTP is working. ♟</p>',
+    subject: `${APP_NAME} SMTP test`,
+    text: `This is a test email from your ${APP_NAME} server. SMTP is working.`,
+    html: `<p>This is a test email from your <b>${APP_NAME}</b> server. SMTP is working. ♟</p>`,
   });
   return c.json({ ok: res.ok, error: res.error });
 });

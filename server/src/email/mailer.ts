@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import { getSetting } from '../db.js';
+import { APP_NAME } from '../branding.js';
 
 // SMTP configuration is resolved env-first, then from the `settings` table
 // (Admin → System). Operators who prefer secrets out of the DB set SMTP_* env
@@ -110,7 +111,7 @@ export async function verifyConnection(): Promise<SendResult> {
 
 // ---- Templates -----------------------------------------------------------
 
-const BRAND = 'Patzer';
+const BRAND = APP_NAME;
 
 function shell(title: string, bodyHtml: string): string {
   // Inline styles only — email clients strip <style>/<link>. Kept deliberately
@@ -163,7 +164,7 @@ export function welcomeTemplate(displayName: string, link: string) {
     html: shell(
       `Welcome, ${displayName} 👋`,
       `<p style="margin:0 0 16px;line-height:1.5">Your ${BRAND} account is ready. Play vs Stockfish, review your games, and let the AI coach explain your moves.</p>
-       <p style="margin:0">${button(link, 'Open Patzer')}</p>`,
+       <p style="margin:0">${button(link, `Open ${BRAND}`)}</p>`,
     ),
   };
 }
