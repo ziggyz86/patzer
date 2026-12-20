@@ -2,7 +2,7 @@
 //
 //   GET  /api/tactics/next?theme=fork   the next puzzle for you (or null); also
 //        &tag=<Lichess theme> &opening=<Lichess opening tag> &difficulty=easier|normal|harder
-//   POST /api/tactics/attempt           { id, solved } — your first try rates
+//   POST /api/tactics/attempt           { id, solved, hint? } — your first try rates
 //   GET  /api/tactics/stats             your puzzle rating and counts
 //   GET  /api/tactics/daily?today=      the puzzle of the day, done or not, your streak
 //   GET  /api/tactics/library           full library or bundled set, its themes and openings
@@ -60,6 +60,8 @@ router.get('/library', (c) => {
 const attemptSchema = z.object({
   id: z.string().min(1).max(10),
   solved: z.boolean(),
+  /** Solved with one hint: a small gain instead of a full one. */
+  hint: z.boolean().optional(),
   /** The browser's calendar day, when this is the puzzle of the day. */
   daily: z.string().max(10).optional(),
 });
@@ -69,7 +71,7 @@ router.post('/attempt', async (c) => {
   const parsed = attemptSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
   const day = parsed.data.daily !== undefined ? dayOf(parsed.data.daily) : null;
-  const result = recordAttempt(me.id, parsed.data.id, parsed.data.solved, day);
+  const result = recordAttempt(me.id, parsed.data.id, parsed.data.solved, day, parsed.data.hint ?? false);
   if (!result) return c.json({ error: 'not_found' }, 404);
   return c.json({
     rated: result.rated,

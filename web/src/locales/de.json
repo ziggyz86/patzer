@@ -909,7 +909,7 @@
       "puzzleRating": "Aufgaben-Wertung {{rating}}",
       "onLichess": "Auf lichess.org",
       "credit": "Aufgaben aus der Lichess-Puzzle-Datenbank (CC0):",
-      "rules": "Ein falscher Zug, ein Tipp oder die Lösung – dann zählt die Aufgabe als nicht gelöst. Jede Aufgabe kommt nur einmal.",
+      "rules": "Ein falscher Zug, ein zweiter Tipp oder die Lösung – dann zählt die Aufgabe als nicht gelöst. Mit einem Tipp gelöst zählt sie weniger. Jede Aufgabe kommt nur einmal.",
       "themes": {
         "all": "Alle",
         "mate": "Matt",

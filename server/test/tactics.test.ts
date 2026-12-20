@@ -93,6 +93,20 @@ describe('picking and rating', () => {
     expect(tactics.statsOf(2)).toMatchObject({ rating: 1200, played: 0 });
   });
 
+  it('gives a solve with one hint a quarter of the gain', () => {
+    db.prepare(`INSERT INTO users (id, username, password_hash, role) VALUES (5, 'hinted', 'x', 'user'), (6, 'clean', 'x', 'user')`).run();
+    const [a, b] = tactics.allPuzzles().filter((p) => p.rating > 1150 && p.rating < 1250 && !db.prepare('SELECT 1 FROM tactics_attempts WHERE puzzle_id = ?').get(p.id));
+    const hinted = tactics.recordAttempt(5, a!.id, true, null, true)!;
+    const gain = hinted.rating_after - hinted.rating_before;
+    expect(gain).toBeGreaterThan(0);
+    const clean = tactics.recordAttempt(6, a!.id, true)!;
+    expect(gain).toBeCloseTo((clean.rating_after - clean.rating_before) * tactics.HINT_SHARE, 6);
+    expect(tactics.statsOf(5)).toMatchObject({ played: 1, solved: 1 });
+    // A hint with a miss is just a miss.
+    const lost = tactics.recordAttempt(5, b!.id, false, null, true)!;
+    expect(lost.rating_after).toBeLessThan(lost.rating_before);
+  });
+
   it('never gives you a puzzle you already tried', () => {
     const tried = new Set((db.prepare('SELECT puzzle_id FROM tactics_attempts WHERE user_id = 1').all() as { puzzle_id: string }[]).map((r) => r.puzzle_id));
     for (let i = 0; i < 20; i++) expect(tried.has(tactics.nextPuzzle(1, {}, () => i / 20)!.id)).toBe(false);

@@ -32,7 +32,7 @@ import { playSound, soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
 import { celebrate } from '../lib/confetti';
 import VictoryOverlay from './VictoryOverlay';
 import { isRightMove, playerOf, positionAt, sanAt, type TacticsPuzzle } from '../lib/tactics';
-import { coachMissRequest, frameMarks, missFrames, missSentences, puzzleMateIn, sanOf, type PuzzleMiss } from '../lib/puzzleMiss';
+import { coachMissRequest, coachSolutionRequest, frameMarks, missFrames, missSentences, puzzleMateIn, sanOf, type PuzzleMiss } from '../lib/puzzleMiss';
 import { localDay } from '../lib/openingTrainer';
 
 interface Stats {
@@ -283,9 +283,14 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   // move is still to come.
   const [n, setN] = useState(0);
   const [status, setStatus] = useState<Status>('play');
-  // The first try: lost with the first wrong move or hint (sent once).
+  // The first try: lost with the first wrong move, the solution or a second
+  // hint (sent once). One hint (the piece) still counts, for a small gain.
   const [clean, setClean] = useState(true);
+  const [hinted, setHinted] = useState(false);
   const [hint, setHint] = useState<'none' | 'piece' | 'move'>('none');
+  // A hinted try that hasn't been sent: leaving the puzzle loses it.
+  const unsent = useRef(false);
+  const [coachIt, setCoachIt] = useState(false);
   const [result, setResult] = useState<Attempt | null>(null);
   const [boardKey, setBoardKey] = useState(0);
   // The last wrong try, and how much of it the board shows: 0 the puzzle,
@@ -312,8 +317,9 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   const frames = useMemo(() => (miss ? missFrames(positionAt(puzzle, miss.n).fen, miss.uci, miss.facts?.line ?? []) : []), [miss, puzzle]);
   const frame = missStep > 0 && frames.length ? frames[Math.min(missStep, frames.length) - 1]! : null;
 
-  function send(solved: boolean) {
-    api.post<Attempt>('/api/tactics/attempt', { id: puzzle.id, solved, ...(daily ? { daily } : {}) })
+  function send(solved: boolean, withHint = false) {
+    unsent.current = false;
+    api.post<Attempt>('/api/tactics/attempt', { id: puzzle.id, solved, ...(withHint ? { hint: true } : {}), ...(daily ? { daily } : {}) })
       .then((r) => {
         setResult(r);
         void qc.invalidateQueries({ queryKey: STATS_KEY });
@@ -326,6 +332,11 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
     setClean(false);
     send(false);
   }
+
+  // Off to another puzzle after a hint, unsolved: that's a miss.
+  useEffect(() => () => {
+    if (unsent.current) void api.post('/api/tactics/attempt', { id: puzzle.id, solved: false, ...(daily ? { daily } : {}) }).catch(() => {});
+  }, [puzzle.id, daily]);
 
   // The opponent's moves (the first one, and each reply) after a short pause.
   useEffect(() => {
@@ -379,9 +390,9 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
           setMated(true);
           setMateOpen(true); // fireworks and fanfare come with the overlay
         } else {
-          void celebrate(clean ? 'clean' : 'solved');
+          void celebrate(clean && !hinted ? 'clean' : 'solved');
         }
-        if (clean) send(true);
+        if (clean) send(true, hinted);
       } else {
         setN(n + 1);
       }
@@ -423,7 +434,12 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   }
 
   function showHint() {
-    lose();
+    if (clean && !hinted && hint === 'none') {
+      setHinted(true);
+      unsent.current = true;
+    } else {
+      lose();
+    }
     setMissStep(0);
     if (status === 'wrong') setStatus('play');
     setHint(hint === 'none' ? 'piece' : 'move');
@@ -531,7 +547,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
           )}
           {finished && status === 'solved' && (
             <div className="flex items-start gap-2 text-sm font-semibold">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-board-dark" /> {clean ? t('train.puzzles.solved') : t('train.puzzles.solvedLate')}
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-board-dark" /> {!clean ? t('train.puzzles.solvedLate') : hinted ? t('train.puzzles.hinted.solved') : t('train.puzzles.solved')}
             </div>
           )}
           {status === 'shown' && (
@@ -540,6 +556,12 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
             </div>
           )}
           {!clean && !finished && status !== 'shown' && <div className="mt-1 text-xs text-chesscom-500">{t('train.puzzles.notRated')}</div>}
+          {clean && hinted && !finished && <div className="mt-1 text-xs text-chesscom-500">{t('train.puzzles.hinted.note')}</div>}
+          {coach?.configured && ((finished && status === 'solved') || (status === 'shown' && done)) && !coachIt && (
+            <button onClick={() => setCoachIt(true)} className="btn-secondary mt-3 w-full text-sm">
+              <Sparkles className="h-4 w-4" /> {t('train.puzzles.coach.explain')}
+            </button>
+          )}
           {daily && finished && result?.streak !== undefined && result.streak > 0 && (
             <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-gold-700 dark:text-gold-400">
               <Flame className="h-3.5 w-3.5" /> {t('home.dailyStreak', { count: result.streak })}
@@ -578,6 +600,19 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
             <button onClick={onNext} className="btn-primary w-full text-sm">
               {daily ? t('train.puzzles.daily.more') : t('train.puzzles.next')} <ArrowRight className="h-4 w-4" />
             </button>
+          </div>
+        )}
+
+        {coachIt && (
+          <div className="card p-4 text-sm">
+            <CoachPanel
+              systemConfigured
+              request={() => coachSolutionRequest(puzzle)}
+              autoPlay
+              debounceMs={0}
+              triggerKey={`${puzzle.id}:solution`}
+              compact
+            />
           </div>
         )}
 

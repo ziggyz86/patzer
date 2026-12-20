@@ -55,6 +55,9 @@ export interface PuzzleFilter {
 
 /** A puzzle's rating is well known after thousands of plays. */
 const PUZZLE_RD = 80;
+/** A solve with one hint (the piece, not the move) earns this share of a
+ *  clean solve's gain. */
+export const HINT_SHARE = 0.25;
 
 let cache: TacticsPuzzle[] | null = null;
 
@@ -227,8 +230,9 @@ export interface AttemptResult {
 
 /** Record your first try at a puzzle and update your rating. Null for a
  *  puzzle that doesn't exist. With `daily` (a calendar day) the try is also
- *  that day's puzzle of the day — if it really is that day's puzzle. */
-export function recordAttempt(userId: number, puzzleId: string, solved: boolean, daily: string | null = null): AttemptResult | null {
+ *  that day's puzzle of the day — if it really is that day's puzzle. With
+ *  `hinted`, a solve took one hint: it counts as solved for a small gain. */
+export function recordAttempt(userId: number, puzzleId: string, solved: boolean, daily: string | null = null, hinted = false): AttemptResult | null {
   const puzzle = puzzleById(puzzleId);
   if (!puzzle) return null;
   const dailyOn = daily && dailyPuzzle(daily)?.id === puzzleId ? daily : null;
@@ -245,15 +249,16 @@ export function recordAttempt(userId: number, puzzleId: string, solved: boolean,
     opponentR: puzzle.rating, opponentRd: PUZZLE_RD,
     score: solved ? 1 : 0,
   });
+  const newR = solved && hinted ? before.rating + (next.newR - before.rating) * HINT_SHARE : next.newR;
   db.transaction(() => {
     db.prepare('INSERT INTO tactics_attempts (user_id, puzzle_id, solved, rating_before, rating_after, daily_on) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(userId, puzzleId, solved ? 1 : 0, before.rating, next.newR, dailyOn);
+      .run(userId, puzzleId, solved ? 1 : 0, before.rating, newR, dailyOn);
     db.prepare(`
       INSERT INTO tactics_ratings (user_id, rating, rd, best, updated_at) VALUES (@user, @rating, @rd, @best, datetime('now'))
       ON CONFLICT(user_id) DO UPDATE SET rating = @rating, rd = @rd, best = @best, updated_at = datetime('now')
-    `).run({ user: userId, rating: next.newR, rd: next.newRd, best: Math.max(before.best, next.newR) });
+    `).run({ user: userId, rating: newR, rd: next.newRd, best: Math.max(before.best, newR) });
   })();
-  return { rated: true, rating_before: before.rating, rating_after: next.newR };
+  return { rated: true, rating_before: before.rating, rating_after: newR };
 }
 
 export interface TacticsStats {

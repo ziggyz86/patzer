@@ -898,6 +898,13 @@
       "wrong": "Not the best move – the board went back. Try again!",
       "solved": "Solved!",
       "solvedLate": "Solved – but not at the first try, so it counts as not solved.",
+      "hinted": {
+        "solved": "Solved with a hint – that counts, for a few points.",
+        "note": "Solve it with this one hint and it still counts, for less. Another hint or a wrong move and it doesn't."
+      },
+      "coach": {
+        "explain": "Coach: explain the solution"
+      },
       "showing": "Here is the solution …",
       "shownDone": "That was the solution.",
       "notRated": "This puzzle already counts as not solved – but finish it anyway.",
@@ -909,7 +916,7 @@
       "puzzleRating": "Puzzle rating {{rating}}",
       "onLichess": "On lichess.org",
       "credit": "Puzzles from the Lichess puzzle database (CC0):",
-      "rules": "A wrong move, a hint or the solution and the puzzle counts as not solved. Every puzzle comes only once.",
+      "rules": "A wrong move, a second hint or the solution and the puzzle counts as not solved. Solved with one hint, it counts for less. Every puzzle comes only once.",
       "themes": {
         "all": "All",
         "mate": "Checkmate",

@@ -138,3 +138,24 @@ export function coachMissRequest(p: TacticsPuzzle, n: number, miss: PuzzleMiss):
     },
   };
 }
+
+/** "Coach: explain it" on a finished puzzle: the AI coach's /explain on the
+ *  key move — your first move of the line, from the position it's played in. */
+export function coachSolutionRequest(p: TacticsPuzzle): { url: string; body: Record<string, unknown> } {
+  const key = sanAt(p, 1);
+  const line: string[] = [];
+  for (let i = 1; i < p.moves.length; i++) line.push(sanAt(p, i));
+  return {
+    url: '/api/coach/explain',
+    body: {
+      fen: positionAt(p, 1).fen,
+      player: playerOf(p) === 'white' ? 'White' : 'Black',
+      played_san: key,
+      best_san: key,
+      classification: 'best',
+      cp_loss: 0,
+      pv_san: line,
+      user_perspective: true,
+    },
+  };
+}

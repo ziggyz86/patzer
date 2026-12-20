@@ -909,7 +909,7 @@
       "puzzleRating": "Classement de puzzle {{rating}}",
       "onLichess": "Sur lichess.org",
       "credit": "Puzzles de la base de données Lichess (CC0) :",
-      "rules": "Un mauvais coup, un indice ou la solution et le puzzle compte comme non résolu. Chaque puzzle n'est proposé qu'une seule fois.",
+      "rules": "Un mauvais coup, un deuxième indice ou la solution et le puzzle compte comme non résolu. Résolu avec un seul indice, il compte moins. Chaque puzzle n'est proposé qu'une seule fois.",
       "themes": {
         "all": "Tous",
         "mate": "Échec et mat",
