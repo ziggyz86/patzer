@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft, Puzzle, Trophy } from 'lucide-react';
+import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft, Puzzle } from 'lucide-react';
 import UpdateNotice from './UpdateNotice';
 import { useAuth } from '../state/auth';
 import { cn } from '../lib/utils';
@@ -56,7 +56,9 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
 
   // Ziggy Games: the dashboard across all the household's games (GAMES_URL), when there is one.
   const gamesUrl = authConfig.games_url ?? null;
-  const gamesLabel = t('nav.games', { defaultValue: 'Games' });
+  const gamesLabel = t('nav.games', { defaultValue: 'Ziggy Games' });
+  // The game's own name under the Ziggy Games logo: "Ziggy Chess" -> "Chess".
+  const gameName = t('app.name').replace(/^Ziggy\s+/i, '');
 
   async function logout() {
     if (await endSession()) return;
@@ -124,23 +126,16 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
       <UpdateNotice />
       {/* Desktop sidebar — chess.com's left rail. */}
       <aside className={cn("fixed inset-y-0 z-30 hidden w-[184px] flex-col overflow-y-auto bg-[#262522] px-2 pb-3 pt-3 text-white lg:flex [scrollbar-width:thin]", isRtl(uiLang) ? "right-0" : "left-0")}>
-        <NavLink to="/" className="mb-3 flex items-center gap-2 px-2 py-1">
-          <LogoMark size={32} />
-          <span className="text-[22px] font-extrabold tracking-tight">{t('app.name')}</span>
-        </NavLink>
+        {gamesUrl ? (
+          <GamesBadge href={gamesUrl} name={gameName} label={gamesLabel} size={48} className="mb-3 self-start px-2 py-1" />
+        ) : (
+          <NavLink to="/" className="mb-3 flex items-center gap-2 px-2 py-1">
+            <LogoMark size={32} />
+            <span className="text-[22px] font-extrabold tracking-tight">{t('app.name')}</span>
+          </NavLink>
+        )}
         <nav aria-label={t('app.name')} className="space-y-0.5">
           {destinations.map((d) => <SideItem key={d.to} {...d} />)}
-          {gamesUrl && (
-            <a
-              href={gamesUrl}
-              title={gamesLabel}
-              data-testid="games-link"
-              className="flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-bold text-white/75 transition-colors hover:bg-black/20 hover:text-white"
-            >
-              <Trophy className="h-6 w-6 shrink-0 text-gold-500" strokeWidth={2.2} />
-              <span className="min-w-0 truncate">{gamesLabel}</span>
-            </a>
-          )}
           {user?.role === 'admin' && (
             <div className="pt-3" role="group" aria-label={t('common.admin', { defaultValue: 'Admin' })}>
               <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wide text-white/45">{t('common.admin', { defaultValue: 'Admin' })}</div>
@@ -220,16 +215,15 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
               <ChevronLeft className="h-6 w-6" />
             </button>
           )}
-          <NavLink to="/" className="flex shrink-0 items-center gap-2">
-            <LogoMark size={28} />
-            <span className="text-lg font-extrabold tracking-tight">{t('app.name')}</span>
-          </NavLink>
+          {gamesUrl ? (
+            <GamesBadge href={gamesUrl} name={gameName} label={gamesLabel} size={30} className="py-0.5" />
+          ) : (
+            <NavLink to="/" className="flex shrink-0 items-center gap-2">
+              <LogoMark size={28} />
+              <span className="text-lg font-extrabold tracking-tight">{t('app.name')}</span>
+            </NavLink>
+          )}
           <div className="ml-auto flex items-center gap-1">
-            {gamesUrl && (
-              <a href={gamesUrl} className="rounded-md p-2 text-gold-500 hover:bg-black/20" title={gamesLabel} aria-label={gamesLabel}>
-                <Trophy className="h-5 w-5" />
-              </a>
-            )}
             {onOpenPalette && (
               <button onClick={onOpenPalette} className="rounded-md p-2 text-white/70 hover:bg-black/20 hover:text-white" title={t('palette.open')}>
                 <Search className="h-5 w-5" />
@@ -277,12 +271,6 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
               <MobileNavItem to="/plan" icon={ListChecks} label={t('plan.nav', { defaultValue: 'Plan' })} />
               <MobileNavItem to="/players" icon={Users} label={t('players.nav', { defaultValue: 'Players' })} />
               <MobileNavItem to="/lab" icon={Microscope} label={t('lab.nav', { defaultValue: 'Lab' })} />
-              {gamesUrl && (
-                <a href={gamesUrl} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-chesscom-200 transition-colors hover:bg-chesscom-800 hover:text-white">
-                  <Trophy className="h-4 w-4 text-gold-500" />
-                  <span>{gamesLabel}</span>
-                </a>
-              )}
               <MobileNavItem to="/settings" icon={SettingsIcon} label={t('common.settings')} />
               {user?.role === 'admin' && (
                 <>
@@ -359,5 +347,21 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
       )}
 
     </div>
+  );
+}
+
+// Ziggy Games' logo, top left when GAMES_URL is set, with this game's name under it. It goes to the dashboard.
+function GamesBadge({ href, name, label, size, className }: { href: string; name: string; label: string; size: number; className?: string }) {
+  return (
+    <a
+      href={href}
+      title={label}
+      aria-label={`${label}: ${name}`}
+      data-testid="games-link"
+      className={cn('group inline-flex shrink-0 flex-col items-center gap-1 rounded-lg transition active:scale-95', className)}
+    >
+      <img src="/ziggy-games.svg" alt="" width={size} height={size} className="rounded-[22%] shadow-[0_6px_18px_-8px_rgb(0_0_0/0.6)] transition group-hover:brightness-110" />
+      <span className={cn('font-extrabold leading-none tracking-tight text-white', size >= 40 ? 'text-sm' : 'text-[10px]')}>{name}</span>
+    </a>
   );
 }

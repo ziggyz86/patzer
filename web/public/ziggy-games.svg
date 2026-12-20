@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="zg-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a6b45"/><stop offset="1" stop-color="#132a1c"/></linearGradient>
+    <linearGradient id="zg-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".5" stop-color="#ffc23d"/><stop offset="1" stop-color="#e58e00"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#zg-bg)"/>
+  <g transform="translate(0 18)">
+    <path d="M120 150 H392 V214 L236 340 H396 V404 H116 V340 L272 214 H120 Z" transform="translate(6 10)" fill="#000" opacity=".35"/>
+    <path d="M120 150 H392 V214 L236 340 H396 V404 H116 V340 L272 214 H120 Z" fill="url(#zg-gold)" stroke="#6b3d00" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M138 172 H374" stroke="#fff6d6" stroke-width="8" stroke-linecap="round" opacity=".6"/>
+  </g>
+  <g transform="translate(256 92)">
+    <path d="M0 -56 L16 -20 L55 -17 L25 8 L34 46 L0 26 L-34 46 L-25 8 L-55 -17 L-16 -20 Z" fill="url(#zg-gold)" stroke="#6b3d00" stroke-width="7" stroke-linejoin="round"/>
+  </g>
+  <rect x="150" y="440" width="44" height="22" rx="7" fill="#338ced"/>
+  <rect x="234" y="440" width="44" height="22" rx="7" fill="#e76624"/>
+  <rect x="318" y="440" width="44" height="22" rx="7" fill="#00a888"/>
+</svg>
