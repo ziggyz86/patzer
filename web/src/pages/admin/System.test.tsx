@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -161,9 +161,12 @@ describe('Admin → System → model', () => {
   it('does not warn for a local provider, where the calls are free', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'ALLE Modelle testen' }));
+    // The button stays disabled until the settings (and so the URL) have loaded.
+    const testAll = await screen.findByRole('button', { name: 'ALLE Modelle testen' }) as HTMLButtonElement;
+    await waitFor(() => expect(testAll.disabled).toBe(false));
+    fireEvent.click(testAll);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/api/admin/test/ollama-models', expect.objectContaining({ provider: 'ollama' })));
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(post).toHaveBeenCalledWith('/api/admin/test/ollama-models', expect.objectContaining({ provider: 'ollama' }));
     confirmSpy.mockRestore();
   });
 
