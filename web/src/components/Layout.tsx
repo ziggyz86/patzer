@@ -300,7 +300,7 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
           data-testid="tab-bar"
         >
           <div className="mx-auto flex h-16 max-w-xl items-stretch">
-            {destinations.filter((d) => ['/', '/play', '/review', '/learn'].includes(d.to)).map(({ to, icon: Icon, label, badge }) => (
+            {destinations.filter((d) => ['/', '/play', '/puzzles', '/learn'].includes(d.to)).map(({ to, icon: Icon, label, badge }) => (
               <NavLink
                 key={to}
                 to={to}

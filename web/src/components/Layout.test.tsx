@@ -86,11 +86,11 @@ describe('desktop sidebar', () => {
 describe('phone tab bar', () => {
   function Immersive() { useImmersive(true, true); return null; }
 
-  it('shows Home, Play, Review, Learn and More', () => {
-    const { getByTestId } = render(<MemoryRouter initialEntries={['/review']}><Layout /></MemoryRouter>);
+  it('shows Home, Play, Puzzles, Learn and More (Game Review is under More)', () => {
+    const { getByTestId } = render(<MemoryRouter initialEntries={['/puzzles']}><Layout /></MemoryRouter>);
     const bar = getByTestId('tab-bar');
-    expect([...bar.querySelectorAll('a, button')].map((e) => e.textContent)).toEqual(['Home', 'Play', 'Game Review', 'Learn', 'More']);
-    expect(within(bar).getByRole('link', { name: 'Game Review' }).getAttribute('aria-current')).toBe('page');
+    expect([...bar.querySelectorAll('a, button')].map((e) => e.textContent)).toEqual(['Home', 'Play', 'Puzzles', 'Learn', 'More']);
+    expect(within(bar).getByRole('link', { name: 'Puzzles' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('steps aside, with a back button up top, while a game fills the screen', () => {
