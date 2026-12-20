@@ -5,6 +5,7 @@ import type { Config } from 'chessground/config';
 import type { Key, Color } from 'chessground/types';
 import { Chess } from 'chess.js';
 import { captureWeight, detectCapture } from '../lib/captureFx';
+import { Check } from 'lucide-react';
 
 interface Props {
   fen: string;
@@ -26,13 +27,15 @@ interface Props {
   /** The losing king tips over and stays down (a won game). Skipped when the
    *  user prefers reduced motion. */
   toppleKing?: 'white' | 'black';
+  /** A ✓ badge that pops onto a square's corner (a solved puzzle's last move). */
+  solvedSquare?: string;
 }
 
 export type PieceLetter = 'q' | 'r' | 'b' | 'n';
 
 export default function ChessBoard({
   fen, orientation = 'white', movable = false, turnColor, onMove,
-  lastMove, arrows, size, resetKey, squareClasses, animate = false, toppleKing,
+  lastMove, arrows, size, resetKey, squareClasses, animate = false, toppleKing, solvedSquare,
 }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<CgApi | null>(null);
@@ -234,6 +237,13 @@ export default function ChessBoard({
   return (
     <div className="relative" dir="ltr">
       <div ref={ref} style={style} className={shake ? 'capture-shake' : undefined} onAnimationEnd={(e) => { if (e.animationName === 'cap-shake') setShake(0); }} />
+      {solvedSquare && (
+        <div className="pointer-events-none absolute left-0 top-0" style={style} aria-hidden="true">
+          <div className="square-badge" style={squareAt(solvedSquare, orientation)}>
+            <span className="square-badge-solved"><Check strokeWidth={4} className="h-[68%] w-[68%]" /></span>
+          </div>
+        </div>
+      )}
       {bursts.length > 0 && (
         <div className="pointer-events-none absolute left-0 top-0" style={style} aria-hidden="true">
           {bursts.map((b) => <CaptureBurst key={b.id} square={b.square} weight={b.weight} orientation={orientation} />)}
@@ -256,14 +266,18 @@ const SLIDE_MS = 240;
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 
 /** Flash, ring and sparks on a captured piece's square; bigger for bigger pieces. */
-function CaptureBurst({ square, weight, orientation }: { square: string; weight: 1 | 2 | 3 | 4; orientation: 'white' | 'black' }) {
+function squareAt(square: string, orientation: 'white' | 'black'): React.CSSProperties {
   const file = square.charCodeAt(0) - 97;
   const rank = Number(square[1]) - 1;
   const col = orientation === 'white' ? file : 7 - file;
   const row = orientation === 'white' ? 7 - rank : rank;
+  return { left: `${col * 12.5}%`, top: `${row * 12.5}%` };
+}
+
+function CaptureBurst({ square, weight, orientation }: { square: string; weight: 1 | 2 | 3 | 4; orientation: 'white' | 'black' }) {
   const sparks = 4 + weight * 2;
   return (
-    <div className={`capture-burst capture-w${weight}`} style={{ left: `${col * 12.5}%`, top: `${row * 12.5}%` }}>
+    <div className={`capture-burst capture-w${weight}`} style={squareAt(square, orientation)}>
       <span className="capture-flash" />
       <span className="capture-ring" />
       {weight >= 3 && <span className="capture-ring capture-ring-late" />}

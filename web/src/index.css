@@ -126,6 +126,42 @@ cg-board square.puzzle-refute {
   cg-board square.puzzle-miss { animation: none; }
 }
 
+/* A solved puzzle (TacticsPuzzles.tsx): the last move's squares in green
+   with a dark green edge, a green ring that glows out once around the board,
+   and a ✓ badge popping onto the destination square's corner. */
+cg-board square.puzzle-solved {
+  background-color: rgba(98, 175, 60, 0.78) !important;
+  box-shadow: inset 0 0 0 4px rgba(35, 100, 20, 0.9);
+  animation: puzzle-solved-pop 700ms ease-out;
+}
+@keyframes puzzle-solved-pop {
+  0% { background-color: rgba(190, 255, 140, 1); }
+  100% { background-color: rgba(98, 175, 60, 0.78); }
+}
+.puzzle-solved-ring {
+  box-shadow: 0 0 0 4px rgba(98, 175, 60, 0.9);
+  animation: puzzle-solved-glow 1100ms ease-out;
+}
+@keyframes puzzle-solved-glow {
+  0% { box-shadow: 0 0 0 4px rgba(98, 175, 60, 0.9), 0 0 0 0 rgba(130, 220, 80, 0.85); }
+  100% { box-shadow: 0 0 0 4px rgba(98, 175, 60, 0.9), 0 0 0 22px rgba(130, 220, 80, 0); }
+}
+.square-badge { position: absolute; width: 12.5%; height: 12.5%; z-index: 4; }
+.square-badge-solved {
+  position: absolute; right: -16%; top: -16%; width: 54%; height: 54%;
+  display: flex; align-items: center; justify-content: center; border-radius: 9999px;
+  background: #5fae3a; color: #fff;
+  box-shadow: 0 0 0 2px #fff, 0 3px 8px rgba(0, 0, 0, 0.45);
+  animation: square-badge-pop 480ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+@keyframes square-badge-pop {
+  0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  cg-board square.puzzle-solved, .puzzle-solved-ring, .square-badge-solved { animation: none; }
+}
+
 .cg-wrap cg-board square.selected { background-color: var(--hl-selected); }
 .cg-wrap cg-board square.move-dest {
   background: radial-gradient(var(--hl-dest) 22%, transparent 0);

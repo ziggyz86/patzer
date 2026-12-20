@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 // card (with its fireworks) and the mated king toppled. Other solves get the
 // ordinary confetti.
 
-type BoardProps = { fen: string; onMove?: (uci: string) => void; toppleKing?: 'white' | 'black' };
+type BoardProps = { fen: string; onMove?: (uci: string) => void; toppleKing?: 'white' | 'black'; solvedSquare?: string; squareClasses?: Record<string, string> };
 const { get, post, board, celebrate } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), board: { current: null as BoardProps | null }, celebrate: vi.fn() }));
 vi.mock('../api', () => ({ api: { get, post, put: vi.fn(), patch: vi.fn(), del: vi.fn() } }));
 vi.mock('./ChessBoard', () => ({ default: (p: BoardProps) => { board.current = p; return <div data-testid="board" />; } }));
@@ -62,5 +62,8 @@ describe('a puzzle solved with checkmate', () => {
     await vi.waitFor(() => expect(celebrate).toHaveBeenCalledWith('clean'));
     expect(screen.queryByText('Victory!')).toBeNull();
     expect(board.current!.toppleKing).toBeUndefined();
+    // The board shows it too: the last move in green and a ✓ on its square.
+    expect(board.current!.squareClasses).toEqual({ d1: 'puzzle-solved', d7: 'puzzle-solved' });
+    expect(board.current!.solvedSquare).toBe('d7');
   });
 });

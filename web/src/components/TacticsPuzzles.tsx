@@ -436,6 +436,9 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   const finished = status === 'solved' || (status === 'shown' && done);
   const delta = result?.rated ? result.rating_after - result.rating_before : null;
   const marks = frame ? frameMarks(frame, missStep === 1, player) : null;
+  // Solved: the last move's squares go green and a ✓ lands on its square.
+  const solvedMove = status === 'solved' && done && !frame ? pos.lastMove : undefined;
+  const solvedMarks = solvedMove ? { [solvedMove[0]]: 'puzzle-solved', [solvedMove[1]]: 'puzzle-solved' } : undefined;
   const missText = miss?.facts ? missSentences(miss.facts, t, player, puzzleMateIn(puzzle, miss.n), finished) : null;
   const missBody = miss && (miss.loading
     ? <div className="flex items-center gap-1.5 text-chesscom-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('train.puzzles.miss.loading')}</div>
@@ -445,7 +448,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   return (
     <div className="flex flex-col gap-4 lg:flex-row">
       <div className={`mx-auto w-full lg:max-w-[640px] lg:flex-1 board-theme-${user?.profile.board_theme ?? 'green'}`}>
-        <div className={`rounded-md transition-shadow ${ring ? 'ring-4 ring-bad/80' : ''}`}>
+        <div className={`rounded-md transition-shadow ${ring ? 'ring-4 ring-bad/80' : solvedMove ? 'puzzle-solved-ring' : ''}`}>
           <ChessBoard
             fen={frame?.fen ?? pos.fen}
             orientation={player}
@@ -454,7 +457,8 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
             onMove={onMove}
             lastMove={(frame?.lastMove ?? pos.lastMove) as never}
             arrows={(marks?.arrows ?? arrows) as never}
-            squareClasses={marks?.squares}
+            squareClasses={marks?.squares ?? solvedMarks}
+            solvedSquare={solvedMove?.[1]}
             animate={missStep > 1}
             resetKey={boardKey}
             toppleKing={mated && done && !frame ? (player === 'white' ? 'black' : 'white') : undefined}
