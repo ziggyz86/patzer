@@ -17,6 +17,7 @@ import { useAuth } from '../state/auth';
 import { playSound, soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
 import { isRightMove, playerOf, positionAt, sanAt, type TacticsPuzzle } from '../lib/tactics';
 import { frameMarks, missFrames, type PuzzleMiss } from '../lib/puzzleMiss';
+import { celebrate } from '../lib/confetti';
 
 type RunMode = 'rush3' | 'rush5' | 'streak';
 interface RunState { id: number; mode: RunMode; score: number; strikes: number; max_strikes: number; ends_at: number | null; over: boolean; best: number }
@@ -49,6 +50,17 @@ export default function PuzzleRush({ kind }: { kind: 'rush' | 'streak' }) {
 
   // Another kind of run: back to its start screen.
   useEffect(() => { setStep(null); setDeadline(null); }, [kind]);
+
+  // A new best at the end of a run gets confetti, once per run.
+  const celebrated = useRef<number | null>(null);
+  useEffect(() => {
+    const run = step?.run;
+    if (!run || !(run.over || !step.puzzle)) return;
+    if (run.score > 0 && run.score > bestBefore && celebrated.current !== run.id) {
+      celebrated.current = run.id;
+      void celebrate('best');
+    }
+  }, [step, bestBefore]);
 
   const running = step !== null && !step.run.over;
 

@@ -29,6 +29,7 @@ import { openingName, themeName } from '../lib/puzzleNames';
 import { api } from '../api';
 import { useAuth } from '../state/auth';
 import { playSound, soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
+import { celebrate } from '../lib/confetti';
 import { isRightMove, playerOf, positionAt, sanAt, type TacticsPuzzle } from '../lib/tactics';
 import { coachMissRequest, frameMarks, missFrames, missSentences, puzzleMateIn, sanOf, type PuzzleMiss } from '../lib/puzzleMiss';
 import { localDay } from '../lib/openingTrainer';
@@ -359,6 +360,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
       if (n + 1 >= puzzle.moves.length) {
         setN(puzzle.moves.length);
         setStatus('solved');
+        void celebrate(clean ? 'clean' : 'solved');
         if (clean) send(true);
       } else {
         setN(n + 1);

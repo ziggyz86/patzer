@@ -49,6 +49,7 @@ The tactic, mate and endgame tasks of the Learn section (`web/src/learn/content/
 | `zod` | MIT |
 | `lucide-react` | ISC |
 | `i18next`, `react-i18next` | MIT |
+| `canvas-confetti` | ISC |
 
 Run `npm ls --all --json` and a license auditor (e.g. `license-checker`) for the full transitive list of any release.
 
