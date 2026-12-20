@@ -12,6 +12,8 @@ export interface AuthConfig {
   oidc_button_text: string | null;
   // AUTH_MODE=none on the server: everyone is the admin, there is no session to end.
   auth_disabled: boolean;
+  // Ziggy Games dashboard (GAMES_URL on the server); null hides the Games link.
+  games_url?: string | null;
 }
 
 // Public capability probe (GET /api/auth/config). Drives whether the login page
@@ -27,6 +29,7 @@ export function useAuthConfig(): { config: AuthConfig; loaded: boolean } {
     oidc_only: false,
     oidc_button_text: null,
     auth_disabled: false,
+    games_url: null,
   });
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {

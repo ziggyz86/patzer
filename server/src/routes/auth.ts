@@ -274,6 +274,8 @@ router.get('/config', (c) => {
     oidc_button_text: config.oidc.buttonText || null,
     // AUTH_MODE=none: there is no session to end, so the UI hides "Log out".
     auth_disabled: config.authDisabled,
+    // Ziggy Games: the cross-game dashboard the nav links to (GAMES_URL), null when there is none.
+    games_url: (process.env.GAMES_URL ?? '').trim() || null,
   });
 });
 

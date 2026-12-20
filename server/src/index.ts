@@ -29,6 +29,7 @@ import planRoutes from './routes/plan.js';
 import achievementsRoutes from './routes/achievements.js';
 import pushRoutes from './routes/push.js';
 import pvpRoutes from './routes/pvp.js';
+import hubRoutes from './routes/hub.js';
 import { startChessComSync } from './autoImport.js';
 import { startPuzzleAutoRefresh } from './puzzleRefresh.js';
 import { terminateAllActiveEngines } from './chess/stockfish.js';
@@ -124,6 +125,8 @@ app.route('/api/achievements', achievementsRoutes);
 app.route('/api/learn', learnRoutes);
 app.route('/api/push', pushRoutes);
 app.route('/api/pvp', pvpRoutes);
+// Ziggy Games: the cross-game dashboard reads activity here (token, no session).
+app.route('/api/hub', hubRoutes);
 
 // In production, serve the built web app
 import { existsSync, readFileSync } from 'node:fs';

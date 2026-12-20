@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft, Puzzle } from 'lucide-react';
+import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft, Puzzle, Trophy } from 'lucide-react';
 import UpdateNotice from './UpdateNotice';
 import { useAuth } from '../state/auth';
 import { cn } from '../lib/utils';
@@ -53,6 +53,10 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
   useEffect(() => {
     setNavOpen(false);
   }, [location.pathname]);
+
+  // Ziggy Games: the dashboard across all the household's games (GAMES_URL), when there is one.
+  const gamesUrl = authConfig.games_url ?? null;
+  const gamesLabel = t('nav.games', { defaultValue: 'Games' });
 
   async function logout() {
     if (await endSession()) return;
@@ -126,6 +130,17 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
         </NavLink>
         <nav aria-label={t('app.name')} className="space-y-0.5">
           {destinations.map((d) => <SideItem key={d.to} {...d} />)}
+          {gamesUrl && (
+            <a
+              href={gamesUrl}
+              title={gamesLabel}
+              data-testid="games-link"
+              className="flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-bold text-white/75 transition-colors hover:bg-black/20 hover:text-white"
+            >
+              <Trophy className="h-6 w-6 shrink-0 text-gold-500" strokeWidth={2.2} />
+              <span className="min-w-0 truncate">{gamesLabel}</span>
+            </a>
+          )}
           {user?.role === 'admin' && (
             <div className="pt-3" role="group" aria-label={t('common.admin', { defaultValue: 'Admin' })}>
               <div className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wide text-white/45">{t('common.admin', { defaultValue: 'Admin' })}</div>
@@ -210,6 +225,11 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
             <span className="text-lg font-extrabold tracking-tight">{t('app.name')}</span>
           </NavLink>
           <div className="ml-auto flex items-center gap-1">
+            {gamesUrl && (
+              <a href={gamesUrl} className="rounded-md p-2 text-gold-500 hover:bg-black/20" title={gamesLabel} aria-label={gamesLabel}>
+                <Trophy className="h-5 w-5" />
+              </a>
+            )}
             {onOpenPalette && (
               <button onClick={onOpenPalette} className="rounded-md p-2 text-white/70 hover:bg-black/20 hover:text-white" title={t('palette.open')}>
                 <Search className="h-5 w-5" />
@@ -257,6 +277,12 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
               <MobileNavItem to="/plan" icon={ListChecks} label={t('plan.nav', { defaultValue: 'Plan' })} />
               <MobileNavItem to="/players" icon={Users} label={t('players.nav', { defaultValue: 'Players' })} />
               <MobileNavItem to="/lab" icon={Microscope} label={t('lab.nav', { defaultValue: 'Lab' })} />
+              {gamesUrl && (
+                <a href={gamesUrl} className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-chesscom-200 transition-colors hover:bg-chesscom-800 hover:text-white">
+                  <Trophy className="h-4 w-4 text-gold-500" />
+                  <span>{gamesLabel}</span>
+                </a>
+              )}
               <MobileNavItem to="/settings" icon={SettingsIcon} label={t('common.settings')} />
               {user?.role === 'admin' && (
                 <>
