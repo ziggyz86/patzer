@@ -30,6 +30,7 @@ import { api } from '../api';
 import { useAuth } from '../state/auth';
 import { playSound, soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
 import { celebrate } from '../lib/confetti';
+import VictoryOverlay from './VictoryOverlay';
 import { isRightMove, playerOf, positionAt, sanAt, type TacticsPuzzle } from '../lib/tactics';
 import { coachMissRequest, frameMarks, missFrames, missSentences, puzzleMateIn, sanOf, type PuzzleMiss } from '../lib/puzzleMiss';
 import { localDay } from '../lib/openingTrainer';
@@ -283,6 +284,9 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   const [replay, setReplay] = useState(0);
   const [ring, setRing] = useState(false);
   const [explain, setExplain] = useState(false);
+  // Solved with checkmate: the same celebration as a won game (the king stays down).
+  const [mated, setMated] = useState(false);
+  const [mateOpen, setMateOpen] = useState(false);
   const missSeq = useRef(0);
   const flashAt = useRef(0);
   const { data: coach } = useQuery({
@@ -360,7 +364,12 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
       if (n + 1 >= puzzle.moves.length) {
         setN(puzzle.moves.length);
         setStatus('solved');
-        void celebrate(clean ? 'clean' : 'solved');
+        if (sanAt(puzzle, n).endsWith('#')) {
+          setMated(true);
+          setMateOpen(true); // fireworks and fanfare come with the overlay
+        } else {
+          void celebrate(clean ? 'clean' : 'solved');
+        }
         if (clean) send(true);
       } else {
         setN(n + 1);
@@ -448,6 +457,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
             squareClasses={marks?.squares}
             animate={missStep > 1}
             resetKey={boardKey}
+            toppleKing={mated && done && !frame ? (player === 'white' ? 'black' : 'white') : undefined}
           />
         </div>
       </div>
@@ -534,7 +544,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
           {(finished || status === 'shown') && (
             <div className="mt-3 flex gap-2">
               {status === 'shown' && done && (
-                <button onClick={() => { setN(1); setStatus('play'); setMissStep(0); setBoardKey((k) => k + 1); }} className="btn-secondary flex-1 text-sm">
+                <button onClick={() => { setN(1); setStatus('play'); setMissStep(0); setMated(false); setBoardKey((k) => k + 1); }} className="btn-secondary flex-1 text-sm">
                   <RotateCcw className="h-4 w-4" /> {t('train.puzzles.tryIt')}
                 </button>
               )}
@@ -598,6 +608,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
         </div>
         {!finished && status !== 'shown' && <div className="px-1 text-[11px] leading-relaxed text-chesscom-400">{t('train.puzzles.rules')}</div>}
       </aside>
+      <VictoryOverlay open={mateOpen} how="checkmate" onDismiss={() => setMateOpen(false)} />
     </div>
   );
 }
