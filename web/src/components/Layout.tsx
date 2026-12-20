@@ -2,12 +2,9 @@ import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft, Puzzle } from 'lucide-react';
-import { api } from '../api';
 import UpdateNotice from './UpdateNotice';
 import { useAuth } from '../state/auth';
 import { cn } from '../lib/utils';
-import ChangelogModal from './ChangelogModal';
-import GitHubStar from './GitHubStar';
 import { LogoMark, LogoLockup } from './Logo';
 import { LANGUAGES, normalizeLanguage, isRtl } from '../lib/languages';
 import { endSession } from '../lib/logout';
@@ -46,19 +43,11 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
   const nav = useNavigate();
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
-  const [showChangelog, setShowChangelog] = useState(false);
-  const [version, setVersion] = useState<string>('');
   // A game on a phone fills the screen with its own bottom bar.
   const immersive = useIsImmersive();
   const fill = useIsFill();
   useOngoingGamesPolling(!!user);
   const yourTurn = useOngoingGames((s) => s.yourTurn);
-
-  useEffect(() => {
-    api.get<{ version: string }>('/api/meta')
-      .then((d) => setVersion(d.version))
-      .catch(() => setVersion(''));
-  }, []);
 
   // Auto-close mobile drawer and the admin menu on route change
   useEffect(() => {
@@ -289,11 +278,6 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
                   {t('common.logout')}
                 </button>
               )}
-              {version && (
-                <button onClick={() => setShowChangelog(true)} className="w-full px-3 text-left text-xs text-chesscom-400 hover:text-white" title={t('common.viewChangelog')}>
-                  Patzer v{version}
-                </button>
-              )}
             </div>
           </aside>
         </>
@@ -305,23 +289,6 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
           <Outlet />
         </div>
       </main>
-
-      {/* Footer with version chip and the one place the repo is advertised. */}
-      <footer className="hidden px-3 py-3 text-xs text-chesscom-400 lg:block">
-        <div className="flex items-center justify-center gap-2">
-          {version && (
-            <button
-              onClick={() => setShowChangelog(true)}
-              className="hover:text-chesscom-700 dark:hover:text-chesscom-200"
-              title={t('common.viewChangelog')}
-            >
-              Patzer v{version}
-            </button>
-          )}
-          {version && <span aria-hidden="true">·</span>}
-          <GitHubStar />
-        </div>
-      </footer>
 
       {/* Phone tab bar, like a mobile app: the four places used most, and
           everything else behind More. */}
@@ -365,7 +332,6 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
         </nav>
       )}
 
-      {showChangelog && <ChangelogModal onClose={() => setShowChangelog(false)} />}
     </div>
   );
 }
