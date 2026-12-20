@@ -2,10 +2,11 @@
 //   - Rush: 3 or 5 minutes, as many puzzles as you can; three misses end it.
 //   - Streak: no clock; one miss ends it.
 // The puzzles get harder as you go. One try each: the first wrong move is a
-// miss and the next puzzle comes at once. Your best score per mode is kept;
-// runs never change your puzzle rating.
+// miss — it flashes red and the opponent's answer plays (under two seconds,
+// the clock runs), then the next puzzle comes. Your best score per mode is
+// kept; runs never change your puzzle rating.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flame, Play, Square, Timer, Trophy, X } from 'lucide-react';
@@ -13,14 +14,20 @@ import ChessBoard from './ChessBoard';
 import { STATS_KEY } from './TacticsPuzzles';
 import { api } from '../api';
 import { useAuth } from '../state/auth';
-import { soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
+import { playSound, soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
 import { isRightMove, playerOf, positionAt, sanAt, type TacticsPuzzle } from '../lib/tactics';
+import { frameMarks, missFrames, type PuzzleMiss } from '../lib/puzzleMiss';
 
 type RunMode = 'rush3' | 'rush5' | 'streak';
 interface RunState { id: number; mode: RunMode; score: number; strikes: number; max_strikes: number; ends_at: number | null; over: boolean; best: number }
 interface Step { run: RunState; puzzle: TacticsPuzzle | null }
 
 const SECONDS: Record<RunMode, number | null> = { rush3: 180, rush5: 300, streak: null };
+// A miss: your move flashes this long; the opponent's answer, if the server
+// has it within RUSH_WAIT_MS, then stays up for RUSH_REPLY_MS.
+const RUSH_FLASH_MS = 500;
+const RUSH_WAIT_MS = 800;
+const RUSH_REPLY_MS = 800;
 
 function clock(ms: number): string {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -199,9 +206,37 @@ function RunBoard({ puzzle, disabled, onDone, flash }: { puzzle: TacticsPuzzle; 
   const [n, setN] = useState(0);
   const [boardKey, setBoardKey] = useState(0);
   const [over, setOver] = useState(false);
+  // A miss: your move, then (missStep 2) the opponent's answer, if it came in
+  // time; `settled` once it has or the wait is over.
+  const [miss, setMiss] = useState<{ n: number; uci: string; at: number; reply: string | null; settled: boolean } | null>(null);
+  const [missStep, setMissStep] = useState(0);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
   const pos = useMemo(() => positionAt(puzzle, n), [puzzle, n]);
   const done = n >= puzzle.moves.length;
   const yourTurn = !done && !over && !disabled && n % 2 === 1;
+  const frames = useMemo(() => (miss ? missFrames(positionAt(puzzle, miss.n).fen, miss.uci, miss.reply ? [miss.reply] : []) : []), [miss, puzzle]);
+  const frame = missStep > 0 ? frames[missStep - 1] ?? null : null;
+
+  // Flash, the answer, then the next puzzle — short: the clock runs.
+  useEffect(() => {
+    if (!miss) return;
+    const elapsed = Date.now() - miss.at;
+    let id: number;
+    if (missStep === 1 && !miss.settled) {
+      id = window.setTimeout(() => setMiss((m) => m && { ...m, settled: true }), Math.max(0, RUSH_WAIT_MS - elapsed));
+    } else if (missStep === 1) {
+      id = window.setTimeout(() => {
+        if (frames[1]) {
+          soundForMove(inferMoveFlagsFromSan(frames[1].san));
+          setMissStep(2);
+        } else onDoneRef.current(false);
+      }, Math.max(0, RUSH_FLASH_MS - elapsed));
+    } else {
+      id = window.setTimeout(() => onDoneRef.current(false), RUSH_REPLY_MS);
+    }
+    return () => window.clearTimeout(id);
+  }, [miss, missStep, frames]);
 
   // The opponent's moves after a short pause (shorter than on the Puzzles tab: the clock runs).
   useEffect(() => {
@@ -226,22 +261,32 @@ function RunBoard({ puzzle, disabled, onDone, flash }: { puzzle: TacticsPuzzle; 
       }
       return;
     }
-    setBoardKey((k) => k + 1);
     setOver(true);
-    onDone(false);
+    setMiss({ n, uci, at: Date.now(), reply: null, settled: false });
+    setMissStep(1);
+    playSound('wrong');
+    api.post<PuzzleMiss>('/api/tactics/refute', { fen: pos.fen, uci, quick: true })
+      .then((f) => setMiss((m) => (m && !m.settled ? { ...m, reply: f.reply?.uci ?? null, settled: true } : m)))
+      .catch(() => setMiss((m) => m && { ...m, settled: true }));
   }
 
-  const ring = flash === 'right' ? 'ring-4 ring-board-dark/60' : flash === 'wrong' ? 'ring-4 ring-move-mistake/70' : '';
+  const marks = frame ? frameMarks(frame, missStep === 1, player) : null;
+
+  // A miss rings red on its own board; the parent's 'wrong' flash would land on the next puzzle.
+  const ring = missStep > 0 ? 'ring-4 ring-bad/80' : flash === 'right' ? 'ring-4 ring-board-dark/60' : '';
   return (
     <div className="mx-auto w-full lg:max-w-[640px] lg:flex-1">
       <div className={`rounded-md transition-shadow board-theme-${user?.profile.board_theme ?? 'green'} ${ring}`}>
         <ChessBoard
-          fen={pos.fen}
+          fen={frame?.fen ?? pos.fen}
           orientation={player}
-          turnColor={pos.turn}
+          turnColor={frame?.turn ?? pos.turn}
           movable={yourTurn}
           onMove={onMove}
-          lastMove={pos.lastMove as never}
+          lastMove={(frame?.lastMove ?? pos.lastMove) as never}
+          arrows={marks?.arrows as never}
+          squareClasses={marks?.squares}
+          animate={missStep > 1}
           resetKey={boardKey}
         />
       </div>

@@ -17,13 +17,18 @@ interface Props {
   /** Bump to force the board to re-sync to the current `fen` prop (e.g. after
    *  a rolled-back blunder warning, or after the server rejects a move). */
   resetKey?: number;
+  /** Extra CSS classes per square (e.g. the puzzle trainer's red wrong move). */
+  squareClasses?: Record<string, string>;
+  /** Slide the next position change in. Off by default (see the mount config);
+   *  ignored when the user prefers reduced motion. */
+  animate?: boolean;
 }
 
 export type PieceLetter = 'q' | 'r' | 'b' | 'n';
 
 export default function ChessBoard({
   fen, orientation = 'white', movable = false, turnColor, onMove,
-  lastMove, arrows, size, resetKey,
+  lastMove, arrows, size, resetKey, squareClasses, animate = false,
 }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<CgApi | null>(null);
@@ -131,11 +136,15 @@ export default function ChessBoard({
   // and drawn arrows vanished. On bullet that read as input lag.
   const lastMoveKey = lastMove ? lastMove.join('') : '';
   const arrowsKey = arrows ? arrows.map((a) => `${a.orig}${a.dest}${a.brush ?? ''}`).join(',') : '';
+  const squaresKey = squareClasses ? Object.entries(squareClasses).map(([k, v]) => `${k}:${v}`).join(',') : '';
 
   // Sync on prop changes (also when resetKey bumps — used to roll back illegal/cancelled moves)
   useEffect(() => {
     if (!apiRef.current) return;
+    const slide = animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     apiRef.current.set({
+      animation: { enabled: slide, duration: slide ? 320 : 0 },
+      highlight: { custom: new Map(Object.entries(squareClasses ?? {}) as [Key, string][]) },
       fen,
       orientation,
       turnColor,
@@ -154,7 +163,7 @@ export default function ChessBoard({
     }
     syncBounds();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, orientation, turnColor, lastMoveKey, movable, arrowsKey, resetKey]);
+  }, [fen, orientation, turnColor, lastMoveKey, movable, arrowsKey, resetKey, squaresKey, animate]);
 
   function pickPromotion(piece: PieceLetter) {
     if (!promotion) return;

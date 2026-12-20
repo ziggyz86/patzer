@@ -6,7 +6,7 @@ import { sanToNatural } from "./moves.js";
 /** Natural-language label for a win-percentage value, from the player's
  *  perspective. Gives small models a concrete word to anchor on instead of
  *  reaching for trained chess prose. */
-type EvalStateKey =
+export type EvalStateKey =
   | "winning"
   | "clearly_better"
   | "slightly_better"
@@ -15,7 +15,7 @@ type EvalStateKey =
   | "clearly_worse"
   | "losing";
 
-function getEvalStateKey(winPctPlayer: number): EvalStateKey {
+export function getEvalStateKey(winPctPlayer: number): EvalStateKey {
   if (winPctPlayer >= 90) return "winning";
   if (winPctPlayer >= 70) return "clearly_better";
   if (winPctPlayer >= 58) return "slightly_better";

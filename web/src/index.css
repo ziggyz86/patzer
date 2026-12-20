@@ -105,6 +105,27 @@ cg-board square.last-move.premove-dest {
   100% { background-color: var(--hl-last); }
 }
 
+/* A wrong puzzle move (TacticsPuzzles.tsx, PuzzleRush.tsx): its two squares
+   in solid red with a dark red edge, so it reads on every board theme and on
+   a tablet in sunlight. Pulses three times, then stays; still red, without
+   the pulse, for reduced motion. After the last-move rule so it wins. */
+cg-board square.puzzle-miss {
+  background-color: rgba(235, 40, 25, 0.8) !important;
+  box-shadow: inset 0 0 0 4px rgba(130, 10, 5, 0.9);
+  animation: puzzle-miss-pulse 300ms ease-in-out 3 alternate;
+}
+/* The two squares of the opponent's refuting reply. */
+cg-board square.puzzle-refute {
+  box-shadow: inset 0 0 0 4px rgba(150, 20, 10, 0.85);
+}
+@keyframes puzzle-miss-pulse {
+  from { opacity: 1; }
+  to   { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  cg-board square.puzzle-miss { animation: none; }
+}
+
 .cg-wrap cg-board square.selected { background-color: var(--hl-selected); }
 .cg-wrap cg-board square.move-dest {
   background: radial-gradient(var(--hl-dest) 22%, transparent 0);
