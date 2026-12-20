@@ -25,7 +25,7 @@ export function PuzzlesBody({ daily, onLeaveDaily }: { daily: boolean; onLeaveDa
 export default function Puzzles() {
   const [params, setParams] = useSearchParams();
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto flex max-w-5xl flex-col gap-4">
       <PuzzlesBody daily={params.get('daily') === '1'} onLeaveDaily={() => setParams({}, { replace: true })} />
     </div>
   );

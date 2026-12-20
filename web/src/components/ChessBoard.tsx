@@ -236,7 +236,12 @@ export default function ChessBoard({
 
   return (
     <div className="relative" dir="ltr">
-      <div ref={ref} style={style} className={shake ? 'capture-shake' : undefined} onAnimationEnd={(e) => { if (e.animationName === 'cap-shake') setShake(0); }} />
+      {/* The shake goes on a wrapper: chessground owns the classes of its own
+          element (cg-wrap, orientation…), and React setting className there
+          wiped them, leaving a blank board after a queen capture. */}
+      <div className={shake ? 'capture-shake' : undefined} onAnimationEnd={(e) => { if (e.animationName === 'cap-shake') setShake(0); }}>
+        <div ref={ref} style={style} />
+      </div>
       {solvedSquare && (
         <div className="pointer-events-none absolute left-0 top-0" style={style} aria-hidden="true">
           <div className="square-badge" style={squareAt(solvedSquare, orientation)}>

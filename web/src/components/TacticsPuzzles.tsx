@@ -556,14 +556,15 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
               </button>
             </div>
           )}
+          {/* Below lg, Next is the bar above the tab bar instead (see below). */}
           {(finished || status === 'shown') && (
-            <div className="mt-3 flex gap-2">
+            <div className={`mt-3 gap-2 ${status === 'shown' && done ? 'flex' : 'hidden lg:flex'}`}>
               {status === 'shown' && done && (
                 <button onClick={() => { setN(1); setStatus('play'); setMissStep(0); setMated(false); setBoardKey((k) => k + 1); }} className="btn-secondary flex-1 text-sm">
                   <RotateCcw className="h-4 w-4" /> {t('train.puzzles.tryIt')}
                 </button>
               )}
-              <button onClick={onNext} disabled={!done} className="btn-primary flex-1 text-sm">
+              <button onClick={onNext} disabled={!done} className="btn-primary hidden flex-1 text-sm lg:inline-flex">
                 {daily ? t('train.puzzles.daily.more') : t('train.puzzles.next')} <ArrowRight className="h-4 w-4" />
               </button>
             </div>
