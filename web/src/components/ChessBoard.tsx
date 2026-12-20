@@ -23,13 +23,16 @@ interface Props {
   /** Slide the next position change in. Off by default (see the mount config);
    *  ignored when the user prefers reduced motion. */
   animate?: boolean;
+  /** The losing king tips over and stays down (a won game). Skipped when the
+   *  user prefers reduced motion. */
+  toppleKing?: 'white' | 'black';
 }
 
 export type PieceLetter = 'q' | 'r' | 'b' | 'n';
 
 export default function ChessBoard({
   fen, orientation = 'white', movable = false, turnColor, onMove,
-  lastMove, arrows, size, resetKey, squareClasses, animate = false,
+  lastMove, arrows, size, resetKey, squareClasses, animate = false, toppleKing,
 }: Props) {
   const ref = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<CgApi | null>(null);
@@ -185,6 +188,32 @@ export default function ChessBoard({
     syncBounds();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fen, orientation, turnColor, lastMoveKey, movable, arrowsKey, resetKey, squaresKey, animate]);
+
+  // The toppled king: a class on chessground's own <piece>, put back whenever
+  // chessground redraws (a resize rebuilds the board). Its translate is copied
+  // into --cg-t so the CSS animation can add the fall after it; see
+  // .cg-topple in index.css.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const color = toppleKing && !reducedMotion() ? toppleKing : null;
+    const apply = () => {
+      root.querySelectorAll<HTMLElement>('piece.cg-topple').forEach((el) => {
+        if (!color || !el.classList.contains(color) || !el.classList.contains('king')) el.classList.remove('cg-topple');
+      });
+      if (!color) return;
+      const king = root.querySelector<HTMLElement>(`cg-board piece.king.${color}:not(.ghost)`);
+      if (!king) return;
+      // Writing --cg-t changes the style attribute too; compare first so the observer settles.
+      if (king.style.getPropertyValue('--cg-t') !== king.style.transform) king.style.setProperty('--cg-t', king.style.transform);
+      if (!king.classList.contains('cg-topple')) king.classList.add('cg-topple');
+    };
+    apply();
+    if (!color) return;
+    const mo = new MutationObserver(apply);
+    mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    return () => mo.disconnect();
+  }, [toppleKing]);
 
   function pickPromotion(piece: PieceLetter) {
     if (!promotion) return;

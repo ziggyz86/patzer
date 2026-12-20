@@ -461,3 +461,49 @@ html:lang(fa) body {
   60% { transform: translate(-3px, 0); }
   80% { transform: translate(2px, 1px); }
 }
+
+/* Toppled king (ChessBoard toppleKing): the loser's king wobbles, tips over,
+   slides a little, bounces once and stays down. chessground places pieces with
+   an inline `transform: translate(...)`, which ChessBoard copies into --cg-t;
+   an animation outranks the inline style, so it can add the fall after it.
+   The separate `rotate` property can't: it applies after `transform`, around
+   the piece's untranslated origin, so the king would swing around a8. Never
+   run with reduced motion (ChessBoard skips it). */
+.cg-wrap piece.cg-topple {
+  z-index: 3;
+  animation: king-topple 950ms 350ms both;
+}
+@keyframes king-topple {
+  0% { transform: var(--cg-t) rotate(0deg); animation-timing-function: ease-out; }
+  16% { transform: var(--cg-t) translate(-3%, 0) rotate(-9deg); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.4); }
+  58% { transform: var(--cg-t) translate(12%, 7%) rotate(90deg); animation-timing-function: ease-out; }
+  72% { transform: var(--cg-t) translate(14%, 2%) rotate(80deg); animation-timing-function: ease-in; }
+  86% { transform: var(--cg-t) translate(15%, 7%) rotate(91deg); animation-timing-function: ease-out; }
+  100% { transform: var(--cg-t) translate(15%, 7%) rotate(90deg); }
+}
+
+/* Victory overlay (VictoryOverlay): gold gradient text with a light sweeping
+   across it, and a soft glow pulsing behind the trophy. The shimmer moves the
+   background by exactly one tile, so it loops without a jump. */
+.victory-title {
+  background-image: linear-gradient(100deg, #e6a700 0%, #ffc934 30%, #fff8dc 45%, #ffd766 55%, #e6a700 75%, #ffc934 100%);
+  background-size: 200% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 12px rgba(255, 190, 40, 0.45));
+  line-height: 1.1;
+  padding-bottom: 0.05em;
+}
+.victory-shimmer { animation: victory-shimmer 2.4s linear infinite; }
+@keyframes victory-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.victory-trophy::before {
+  content: ''; position: absolute; inset: -30%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 215, 102, 0.55) 0%, rgba(255, 201, 52, 0.18) 45%, rgba(255, 201, 52, 0) 70%);
+}
+.victory-glow::before { animation: victory-glow 1.8s ease-in-out infinite; }
+@keyframes victory-glow { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.12); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .victory-shimmer, .victory-glow::before, .cg-wrap piece.cg-topple { animation: none; }
+}

@@ -43,7 +43,7 @@ const ENGLISH_FIRST = [
   'puzzleThemes.', 'puzzleLibrary.',
   'train.puzzles.modes.', 'train.puzzles.difficulty.', 'train.puzzles.filters.',
   'train.puzzles.rush.', 'train.puzzles.streak.', 'train.puzzles.run.', 'train.puzzles.board.',
-  'train.puzzles.miss.',
+  'train.puzzles.miss.', 'victory.',
 ];
 /** The English keys every full locale must have. */
 const enParity = () => Object.fromEntries(Object.entries(flatten(en as Tree)).filter(([k]) => !ENGLISH_FIRST.some((p) => k.startsWith(p))));

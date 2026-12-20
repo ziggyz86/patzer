@@ -1919,5 +1919,19 @@
     "lastDelivered": "Last delivered {{when}}",
     "neverDelivered": "Nothing delivered yet",
     "error": "Couldn't turn notifications on: {{message}}"
+  },
+  "victory": {
+    "title": "Victory!",
+    "how": {
+      "checkmate": "Checkmate",
+      "resignation": "Your opponent resigned",
+      "time": "Won on time",
+      "abandoned": "Your opponent abandoned the game",
+      "win": "You won the game"
+    },
+    "beat": "You beat {{name}}",
+    "stockfishTier": "Stockfish ({{tier}})",
+    "rating": "rating",
+    "continue": "Tap anywhere to continue"
   }
 }

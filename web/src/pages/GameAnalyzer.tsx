@@ -22,6 +22,7 @@ import { adjacentMoment, fastForwardDelay, gameHeadline } from '../lib/gameStory
 import OpeningBanner from '../components/OpeningBanner';
 import ClassificationBadge from '../components/ClassificationBadge';
 import CapturedPieces from '../components/CapturedPieces';
+import CorrespondenceVictory from '../components/CorrespondenceVictory';
 import ThreatPanel from '../components/ThreatPanel';
 import ExplorerPanel from '../components/ExplorerPanel';
 import { soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
@@ -32,7 +33,9 @@ import { parseFromPosition, playFromPosition, playFromUrl } from '../lib/fromPos
 import type { AnalysisResult, AnalyzedMove, KeyMomentSummary, PhaseSplit } from '../types';
 
 interface GameDetail {
-  game: { id: number; pgn: string; white: string; black: string; result: string; user_color: 'white' | 'black' | null; eco?: string | null; opening_name?: string | null; bookmarked?: number | null; notes?: string | null; start_fen?: string | null };
+  game: { id: number; pgn: string; white: string; black: string; result: string; user_color: 'white' | 'black' | null; eco?: string | null; opening_name?: string | null; bookmarked?: number | null; notes?: string | null; start_fen?: string | null;
+    source?: string; time_control?: string | null; end_time?: string | null;
+    rated?: number | null; user_rating_before?: number | null; user_rating_after?: number | null };
   live_hints?: Record<number, { uci: string; san: string }>;
   analysis: {
     depth: number; accuracy_white: number; accuracy_black: number;
@@ -665,6 +668,7 @@ export default function GameAnalyzer() {
     const reviewing = !!teacherProps && teacherProps.momentCount > 0;
     return (
       <div className="flex h-full flex-col" data-testid="phone-review">
+        <CorrespondenceVictory game={data.game} />
         <div className="shrink-0">
           {teacherProps ? (
             <ReviewTeacher {...teacherProps} summaryMood={summaryMood} variant="strip" />
@@ -812,6 +816,7 @@ export default function GameAnalyzer() {
 
   return (
     <div className="mx-auto max-w-7xl">
+      <CorrespondenceVictory game={data.game} />
       <div className="mb-3 flex items-center justify-between gap-3">
         <Link to="/review" className="btn-ghost text-sm shrink-0"><ChevronLeft className="h-4 w-4" />{t('common.back')}</Link>
         <div className="min-w-0 truncate text-right text-sm text-chesscom-500">

@@ -11,7 +11,7 @@
 import boardMoveUrl from '../assets/sounds/board-move.wav';
 import boardCaptureUrl from '../assets/sounds/board-capture.wav';
 
-type SoundKind = 'move' | 'capture' | 'check' | 'castle' | 'promotion' | 'game_start' | 'game_end' | 'click' | 'wrong';
+type SoundKind = 'move' | 'capture' | 'check' | 'castle' | 'promotion' | 'game_start' | 'game_end' | 'click' | 'wrong' | 'victory';
 /** 'classic' = the original bells; 'soft' swaps check and game-end for
  *  marimba-style wooden bars that sit closer to the wood-knock move sounds. */
 export type SoundSet = 'classic' | 'soft';
@@ -378,6 +378,18 @@ function playNow(kind: SoundKind) {
       bell(b, t + 0.16, { freq: 659, duration: 0.6,  gain: 0.16 });
       bell(b, t + 0.34, { freq: 523, duration: 0.9,  gain: 0.20 });
       damped(b, t + 0.34, { freq: 130, duration: 0.6, gain: 0.10, type: 'sine', wet: 0.45 });
+      break;
+    }
+    case 'victory': {
+      // A won game: a quick rising arpeggio (C5 E5 G5 C6) that lands on a
+      // bright E6 over a held C major chord, all inside ~1.3 s.
+      const up: [number, number][] = [[523, 0], [659, 0.09], [784, 0.18], [1047, 0.28]];
+      const voice = soundSet === 'soft' ? marimba : bell;
+      for (const [freq, delay] of up) voice(b, t + delay, { freq, duration: 0.4, gain: soundSet === 'soft' ? 0.17 : 0.14 });
+      const top = t + 0.4;
+      voice(b, top, { freq: 1319, duration: 0.9, gain: soundSet === 'soft' ? 0.18 : 0.15 });
+      for (const freq of [523, 659, 784]) pluck(b, top, { freq, duration: 0.85, gain: 0.07 });
+      damped(b, top, { freq: 131, duration: 0.8, gain: 0.08, type: 'sine', wet: 0.45 });
       break;
     }
     case 'click':

@@ -21,6 +21,8 @@ import { parseFromPosition } from '../lib/fromPosition';
 import { maiaDifficulty, maiaRating } from '../lib/bots';
 import { useImmersive } from '../state/immersive';
 import YourGames from '../components/YourGames';
+import VictoryOverlay from '../components/VictoryOverlay';
+import { isWinFor, markVictorySeen, victoryHow, victorySeen } from '../lib/victory';
 import { CORRESPONDENCE_TCS, formatTimeLeft, isCorrespondence, timeControlLabel } from '../lib/correspondence';
 
 const DIFFICULTIES: StockfishDifficulty[] = ['kid','beginner','easy','medium','hard','master','stockfish'];
@@ -219,6 +221,12 @@ export default function Play() {
   const [blunder, setBlunder] = useState<BlunderPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [gameOverDismissed, setGameOverDismissed] = useState(false);
+  // A won game's celebration: `victory` stays for the game (the toppled king),
+  // `victoryOpen` is the overlay on top of the game-over panel.
+  const [victory, setVictory] = useState<{ how: string; ratingDelta: number | null } | null>(null);
+  const [victoryOpen, setVictoryOpen] = useState(false);
+  // Read in handleMessage, where `corr` state can lag a message behind.
+  const corrGameRef = useRef(false);
   const [lastClassifiedMove, setLastClassifiedMove] = useState<{ ply: number; san: string; uci: string; classification: Classification; cp_loss: number; best_san: string | null; fen_before: string } | null>(null);
   const [boardArrows, setBoardArrows] = useState<{ orig: string; dest: string; brush: string }[]>([]);
   // Queued premoves, in the order they'll be played. chessground has its own
@@ -416,6 +424,8 @@ export default function Play() {
 
   /** Walk back into the bot game the server kept for us. */
   function resumeBot(from: ResumableBot) {
+    // Also names the bot in the victory overlay.
+    setDifficulty(from.difficulty);
     setUserColor(from.user_color);
     userColorRef.current = from.user_color;
     resetGameState();
@@ -456,6 +466,8 @@ export default function Play() {
     setPending(null);
     clearPremoves();
     setCorr(null);
+    corrGameRef.current = false;
+    setVictory(null); setVictoryOpen(false);
   }
 
   /** Rebuild the per-ply position list + move list from a SAN history. Used
@@ -505,6 +517,7 @@ export default function Play() {
         if (msg.time_control) setTc(msg.time_control as typeof TIME_CONTROLS[number]);
         if (msg.type === 'pvp_hello') {
           setCorr(msg.correspondence ?? null);
+          corrGameRef.current = !!msg.correspondence;
           // A reconnect can happen in the background; the server assumes "visible".
           if (document.visibilityState !== 'visible') socketRef.current?.send({ type: 'visibility', visible: false });
         }
@@ -648,15 +661,27 @@ export default function Play() {
         }
         break;
       }
-      case 'game_over':
+      case 'game_over': {
         clearHint();
         setBotReady(false);
         clearPremoves();
         setPending(null);
         setPhase('over');
-        playSound('game_end');
+        // A game that just ended here comes with a reason. A reconnect to a
+        // finished game has none: only a correspondence win you weren't there
+        // for is celebrated then. Either way, once per game.
+        const justWon = !resultRef.current && isWinFor(msg.result, userColorRef.current);
+        const celebrateWin = justWon && (pvpGameId ? !victorySeen(pvpGameId) && (!!msg.reason || corrGameRef.current) : !!msg.reason);
+        if (celebrateWin) {
+          if (pvpGameId) markVictorySeen(pvpGameId);
+          setVictory({ how: victoryHow(msg.reason, msg.fen), ratingDelta: null });
+          setVictoryOpen(true); // the overlay plays the fanfare instead of game_end
+        } else {
+          playSound('game_end');
+        }
         if (msg.result) setResult({ result: msg.result, reason: msg.reason ?? '', gameId: msg.game_id });
         break;
+      }
       case 'game_saved':
         if (msg.game_id) setResult((r) => r ? { ...r, gameId: msg.game_id } : { result: '?', reason: '?', gameId: msg.game_id });
         break;
@@ -885,6 +910,23 @@ export default function Play() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, liveIndex]);
 
+  // A rated friend game: the rating change for the victory overlay. The
+  // server applies it right after `game_saved`, so the saved row has it.
+  const celebrating = victory !== null;
+  const savedGameId = result?.gameId;
+  useEffect(() => {
+    if (!celebrating || !pvpGameId || !savedGameId) return;
+    let alive = true;
+    api.get<{ game: { rated?: number | null; user_rating_before?: number | null; user_rating_after?: number | null } }>(`/api/games/${savedGameId}`)
+      .then(({ game }) => {
+        if (!alive || !game.rated || game.user_rating_before == null || game.user_rating_after == null) return;
+        const delta = Math.round(game.user_rating_after - game.user_rating_before);
+        setVictory((v) => (v ? { ...v, ratingDelta: delta } : v));
+      })
+      .catch(() => { /* no number, no counter */ });
+    return () => { alive = false; };
+  }, [celebrating, pvpGameId, savedGameId]);
+
   // ---- SETUP screen ----
   if (phase === 'setup' && !pvpGameId) {
     return (
@@ -1058,6 +1100,11 @@ export default function Play() {
 
   const oppLabel = opponent ? opponent.display_name : (userColor === 'white' ? t('play.black') : t('play.white'));
   const isPvP = !!pvpGameId;
+  const won = phase === 'over' && !!result && isWinFor(result.result, userColor);
+  const beaten = isPvP ? opponent?.display_name ?? null
+    : maiaRating(difficulty) !== null ? `Maia ${maiaRating(difficulty)}`
+    : difficulty === 'stockfish' ? t('play.diff.stockfish')
+    : t('victory.stockfishTier', { tier: t(`play.diff.${difficulty}`), defaultValue: 'Stockfish ({{tier}})' });
   const oppDisconnected = isPvP && opponent && !opponent.online;
   // Correspondence: the side to move's deadline in place of its clock; the
   // other side shows its days-per-move setting.
@@ -1140,6 +1187,7 @@ export default function Play() {
                 lastMove={displayedLastMove as never}
                 arrows={isBrowsing ? [] : ([...boardArrows, ...premoveArrows] as never[])}
                 resetKey={boardKey}
+                toppleKing={won && !isBrowsing ? (userColor === 'white' ? 'black' : 'white') : undefined}
               />
               {/* Living pieces (kid mode) — emoji moods over each of the
                   viewer's pieces. Gated on profile flag + audience='kid' so
@@ -1517,6 +1565,15 @@ export default function Play() {
           );
         })()}
       </AnimatePresence>
+
+      {/* A won game: plays over the game-over panel, which is there when it goes. */}
+      <VictoryOverlay
+        open={victoryOpen}
+        how={victory?.how ?? 'win'}
+        opponent={beaten}
+        ratingDelta={victory?.ratingDelta}
+        onDismiss={() => setVictoryOpen(false)}
+      />
     </div>
   );
 }
