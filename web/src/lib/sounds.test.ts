@@ -76,6 +76,13 @@ describe('sound sets', () => {
     for (const f of [784, 659, 523]) expect(started).toContain(f);
   });
 
+  it('a wrong puzzle move is two falling marimba notes', async () => {
+    const { playSound } = await import('./sounds');
+    playSound('wrong');
+    expect(started).toContain(330);
+    expect(started).toContain(233);
+  });
+
   it('an unknown set falls back to classic', async () => {
     const { playSound, setSoundSet } = await import('./sounds');
     setSoundSet('loud' as never);

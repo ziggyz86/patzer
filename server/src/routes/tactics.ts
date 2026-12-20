@@ -10,6 +10,8 @@
 //   POST /api/tactics/runs/:id/answer   { puzzle_id, solved } — the next puzzle, or the end
 //   POST /api/tactics/runs/:id/finish   the clock ran out, or you gave up
 //   GET  /api/tactics/leaderboard       rating, best Rush and best Streak on this server
+//   POST /api/tactics/refute            { fen, uci, quick? } — why a wrong move fails
+//        (coach/puzzleMiss.ts): the opponent's best reply and what it costs you
 //
 // The page checks your moves itself (it has the solution, like the Learn
 // section); the server only keeps what has to outlive the page: which puzzles
@@ -22,6 +24,7 @@ import { DIFFICULTY_OFFSET, THEME_FILTERS, allPuzzles, dailyDone, dailyPuzzle, d
 import { hasLibrary, libraryInfo, libraryTags } from '../chess/puzzleLibrary.js';
 import { RUN_MODES, answerRun, bestScore, finishRun, leaderboards, startRun } from '../chess/puzzleRuns.js';
 import { dayOf } from '../chess/openingTrainer.js';
+import { explainPuzzleMiss } from '../coach/puzzleMiss.js';
 
 const router = new Hono();
 router.use('*', requireAuth);
@@ -119,6 +122,20 @@ router.post('/runs/:id/finish', (c) => {
 router.get('/leaderboard', (c) => {
   const me = c.get('user');
   return c.json(leaderboards(me.id));
+});
+
+const refuteSchema = z.object({
+  fen: z.string().min(10).max(120),
+  uci: z.string().regex(/^[a-h][1-8][a-h][1-8][qrbn]?$/),
+  quick: z.boolean().optional(),
+});
+
+router.post('/refute', async (c) => {
+  const parsed = refuteSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
+  const miss = await explainPuzzleMiss(parsed.data.fen, parsed.data.uci, { quick: parsed.data.quick });
+  if (!miss) return c.json({ error: 'invalid_move' }, 400);
+  return c.json(miss);
 });
 
 export default router;

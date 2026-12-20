@@ -28,8 +28,10 @@ import { moveMotifs, positionFeatures, type MoveMotifs, type PieceRef } from "./
 export interface EngineLine { cp: number | null; mate: number | null; pv: string[] }
 /** Top `n` lines for the side to move (cp/mate from White's point of view). */
 export type CoachEngine = (fen: string, n: number) => Promise<EngineLine[] | null>;
-/** Several positions in one go. See `stockfishLinesBatch` for why this exists. */
-export type CoachEngineBatch = (reqs: { fen: string; n: number }[]) => Promise<(EngineLine[] | null)[]>;
+/** Several positions in one go. See `stockfishLinesBatch` for why this exists.
+ *  `budget` overrides the search depth and the batch timeout. */
+export type CoachEngineBatch = (reqs: { fen: string; n: number }[], budget?: EngineBudget) => Promise<(EngineLine[] | null)[]>;
+export interface EngineBudget { depth: number; timeoutMs: number }
 
 const COACH_DEPTH = 12;
 const COACH_ENGINE_TIMEOUT_MS = 6000;
@@ -53,8 +55,10 @@ const COACH_ENGINE_TIMEOUT_MS = 6000;
  * did finish are returned and the rest come back null — partial facts still
  * coach better than none.
  */
-const stockfishLinesBatch: CoachEngineBatch = async (reqs) => {
+const stockfishLinesBatch: CoachEngineBatch = async (reqs, budget) => {
   if (!reqs.length) return [];
+  const depth = budget?.depth ?? COACH_DEPTH;
+  const timeoutMs = budget?.timeoutMs ?? COACH_ENGINE_TIMEOUT_MS;
   const engine = createAnalysisEngine();
   const out: (EngineLine[] | null)[] = reqs.map(() => null);
   let timer: NodeJS.Timeout | undefined;
@@ -64,11 +68,11 @@ const stockfishLinesBatch: CoachEngineBatch = async (reqs) => {
       await engine.setOption("Threads", "1");
       await engine.setOption("Hash", "16");
       for (const [i, req] of reqs.entries()) {
-        const r = await engine.evaluateMulti(req.fen, COACH_DEPTH, req.n);
+        const r = await engine.evaluateMulti(req.fen, depth, req.n);
         out[i] = r.candidates.map((c) => ({ cp: c.cp, mate: c.mate, pv: c.pv }));
       }
     })();
-    const timeout = new Promise<void>((res) => { timer = setTimeout(res, COACH_ENGINE_TIMEOUT_MS); });
+    const timeout = new Promise<void>((res) => { timer = setTimeout(res, timeoutMs); });
     await Promise.race([run, timeout]);
     return out;
   } catch {
@@ -99,6 +103,12 @@ export function setCoachEngine(e: CoachEngine): CoachEngine {
         return out;
       };
   return prev;
+}
+
+/** The coach's engine for other deterministic explainers (puzzleMiss.ts), so
+ *  they share its one-process batching and the engine tests inject. */
+export function coachLines(reqs: { fen: string; n: number }[], budget?: EngineBudget): Promise<(EngineLine[] | null)[]> {
+  return coachEngineBatch(reqs, budget);
 }
 
 function uciToSan(fen: string, uci: string): string | null {

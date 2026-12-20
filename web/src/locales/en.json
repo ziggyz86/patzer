@@ -981,6 +981,73 @@
         "you": "{{name}} (you)",
         "puzzles_one": "{{count}} puzzle",
         "puzzles_other": "{{count}} puzzles"
+      },
+      "miss": {
+        "title": "{{move}} doesn’t work.",
+        "loading": "Looking at your opponent’s answer …",
+        "mate": "After {{move}}, {{side}} plays {{reply}} – checkmate.",
+        "mateIn_one": "After {{move}}, {{side}} plays {{reply}} and can force checkmate in {{count}} move.",
+        "mateIn_other": "After {{move}}, {{side}} plays {{reply}} and can force checkmate in {{count}} moves.",
+        "wins": "After {{move}}, {{side}} plays {{reply}} and wins your {{lost}}.",
+        "winsFor": "After {{move}}, {{side}} plays {{reply}} and wins your {{lost}} for {{won}}.",
+        "reply": "After {{move}}, {{side}}’s best answer is {{reply}}.",
+        "hangs": "{{move}} leaves your {{piece}} on {{square}} unprotected.",
+        "stalemate": "{{move}} is stalemate – the game ends in a draw.",
+        "draw": "{{move}} lets the game end in a draw.",
+        "swing": "Before your move you were {{before}}; after it you are {{after}}.",
+        "missedMate_one": "There is a checkmate in one move here – look again.",
+        "missedMate_other": "You can force checkmate here in {{count}} moves – look again.",
+        "missedMateOver_one": "The puzzle’s move was checkmate in one.",
+        "missedMateOver_other": "The puzzle’s line led to checkmate in {{count}} moves.",
+        "none": "That’s not the move here – try again.",
+        "tryAgain": "Try again",
+        "replay": "Replay",
+        "back": "Back",
+        "why": "Why {{move}} didn’t work",
+        "recap": "Your try {{move}}",
+        "explainMore": "Explain more",
+        "and": " and ",
+        "side": {
+          "white": "White",
+          "black": "Black"
+        },
+        "state": {
+          "winning": "winning",
+          "clearly_better": "clearly better",
+          "slightly_better": "slightly better",
+          "equal": "about level",
+          "slightly_worse": "slightly worse",
+          "clearly_worse": "clearly worse",
+          "losing": "losing"
+        },
+        "lost": {
+          "pawn_one": "pawn",
+          "pawn_other": "{{count}} pawns",
+          "knight_one": "knight",
+          "knight_other": "{{count}} knights",
+          "bishop_one": "bishop",
+          "bishop_other": "{{count}} bishops",
+          "rook_one": "rook",
+          "rook_other": "{{count}} rooks",
+          "queen_one": "queen",
+          "queen_other": "{{count}} queens",
+          "king_one": "king",
+          "king_other": "king"
+        },
+        "won": {
+          "pawn_one": "a pawn",
+          "pawn_other": "{{count}} pawns",
+          "knight_one": "a knight",
+          "knight_other": "{{count}} knights",
+          "bishop_one": "a bishop",
+          "bishop_other": "{{count}} bishops",
+          "rook_one": "a rook",
+          "rook_other": "{{count}} rooks",
+          "queen_one": "a queen",
+          "queen_other": "{{count}} queens",
+          "king_one": "the king",
+          "king_other": "the king"
+        }
       }
     },
     "coords": {

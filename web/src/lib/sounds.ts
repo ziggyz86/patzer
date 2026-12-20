@@ -11,7 +11,7 @@
 import boardMoveUrl from '../assets/sounds/board-move.wav';
 import boardCaptureUrl from '../assets/sounds/board-capture.wav';
 
-type SoundKind = 'move' | 'capture' | 'check' | 'castle' | 'promotion' | 'game_start' | 'game_end' | 'click';
+type SoundKind = 'move' | 'capture' | 'check' | 'castle' | 'promotion' | 'game_start' | 'game_end' | 'click' | 'wrong';
 /** 'classic' = the original bells; 'soft' swaps check and game-end for
  *  marimba-style wooden bars that sit closer to the wood-knock move sounds. */
 export type SoundSet = 'classic' | 'soft';
@@ -383,6 +383,12 @@ function playNow(kind: SoundKind) {
     case 'click':
       // Short, soft UI tick.
       pluck(b, t, { freq: 880, duration: 0.08, gain: 0.08 });
+      break;
+    case 'wrong':
+      // A wrong puzzle move: two low wooden notes falling a tritone (E4 →
+      // B♭3) — an "uh-oh", not an alarm, in both sound sets.
+      marimba(b, t,        { freq: 330, duration: 0.22, gain: 0.2 });
+      marimba(b, t + 0.12, { freq: 233, duration: 0.4,  gain: 0.2 });
       break;
   }
 }

@@ -9,20 +9,28 @@
 // same puzzle for everyone all day, and a streak of the days in a row you did
 // it. ?mode= switches to Puzzle Rush, Puzzle Streak (PuzzleRush.tsx) or the
 // leaderboards (PuzzleLeaderboard.tsx).
+//
+// A wrong move stays on the board in red, then the opponent's best answer is
+// played out (POST /api/tactics/refute) with what it costs you in plain
+// words; "Try again" puts the puzzle back. The board waits for that click
+// rather than going back by itself: the explanation is about the position on
+// the board, and taking it away while it is being read would undo the point.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BookOpen, Check, Eye, Flame, Lightbulb, ListOrdered, RotateCcw, Timer, Trophy, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Eye, Flame, Lightbulb, ListOrdered, Loader2, Play, RotateCcw, Sparkles, Timer, Trophy, TrendingDown, TrendingUp, Undo2, X, Zap } from 'lucide-react';
 import ChessBoard from './ChessBoard';
+import CoachPanel from './CoachPanel';
 import PuzzleRush from './PuzzleRush';
 import PuzzleLeaderboard from './PuzzleLeaderboard';
 import { openingName, themeName } from '../lib/puzzleNames';
 import { api } from '../api';
 import { useAuth } from '../state/auth';
-import { soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
+import { playSound, soundForMove, inferMoveFlagsFromSan } from '../lib/sounds';
 import { isRightMove, playerOf, positionAt, sanAt, type TacticsPuzzle } from '../lib/tactics';
+import { coachMissRequest, frameMarks, missFrames, missSentences, puzzleMateIn, sanOf, type PuzzleMiss } from '../lib/puzzleMiss';
 import { localDay } from '../lib/openingTrainer';
 
 interface Stats {
@@ -49,9 +57,16 @@ export const STATS_KEY = ['tactics-stats'];
 /** The Home card's query — refreshed once the puzzle of the day is done. */
 const DAILY_KEY = ['tactics-daily'];
 
-// 'play': your move; 'wrong': a wrong try, the board went back; 'solved': the
-// line is done; 'shown': "show me" played the rest for you.
+// 'play': your move; 'wrong': a wrong try and what it runs into, until "Try
+// again"; 'solved': the line is done; 'shown': "show me" played the rest for you.
 type Status = 'play' | 'wrong' | 'solved' | 'shown';
+
+/** A wrong try: move `n` of the line, and the server's facts once they're in. */
+interface Miss { id: number; n: number; uci: string; san: string; facts: PuzzleMiss | null; loading: boolean }
+// Your wrong move stays on the board this long, flashing red, before the
+// opponent answers; then each further move of the refutation.
+const MISS_FLASH_MS = 1100;
+const MISS_STEP_MS = 1000;
 
 export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?: boolean; onLeaveDaily?: () => void }) {
   const { t } = useTranslation();
@@ -260,10 +275,26 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   const [hint, setHint] = useState<'none' | 'piece' | 'move'>('none');
   const [result, setResult] = useState<Attempt | null>(null);
   const [boardKey, setBoardKey] = useState(0);
+  // The last wrong try, and how much of it the board shows: 0 the puzzle,
+  // 1 your move, k > 1 also the refutation's first k - 1 moves.
+  const [miss, setMiss] = useState<Miss | null>(null);
+  const [missStep, setMissStep] = useState(0);
+  const [replay, setReplay] = useState(0);
+  const [ring, setRing] = useState(false);
+  const [explain, setExplain] = useState(false);
+  const missSeq = useRef(0);
+  const flashAt = useRef(0);
+  const { data: coach } = useQuery({
+    queryKey: ['coach-status'],
+    queryFn: () => api.get<{ configured: boolean }>('/api/coach/status'),
+    staleTime: 5 * 60_000,
+  });
 
   const pos = useMemo(() => positionAt(puzzle, n), [puzzle, n]);
   const done = n >= puzzle.moves.length;
   const yourTurn = !done && n % 2 === 1 && (status === 'play' || status === 'wrong');
+  const frames = useMemo(() => (miss ? missFrames(positionAt(puzzle, miss.n).fen, miss.uci, miss.facts?.line ?? []) : []), [miss, puzzle]);
+  const frame = missStep > 0 && frames.length ? frames[Math.min(missStep, frames.length) - 1]! : null;
 
   function send(solved: boolean) {
     api.post<Attempt>('/api/tactics/attempt', { id: puzzle.id, solved, ...(daily ? { daily } : {}) })
@@ -290,6 +321,25 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
     return () => window.clearTimeout(id);
   }, [n, done, status, puzzle]);
 
+  // The refutation, one move at a time — the first once your move has
+  // flashed and the answer is in (this runs again when it arrives).
+  useEffect(() => {
+    if (missStep === 0 || missStep >= frames.length) return;
+    const wait = missStep === 1 ? Math.max(0, MISS_FLASH_MS - (Date.now() - flashAt.current)) : MISS_STEP_MS;
+    const id = window.setTimeout(() => {
+      soundForMove(inferMoveFlagsFromSan(frames[missStep]!.san));
+      setMissStep(missStep + 1);
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [missStep, frames, replay]);
+
+  // The red ring around the board, briefly.
+  useEffect(() => {
+    if (!ring) return;
+    const id = window.setTimeout(() => setRing(false), 900);
+    return () => window.clearTimeout(id);
+  }, [ring, replay]);
+
   // "Show me": play the rest of the line, one move at a time.
   useEffect(() => {
     if (status !== 'shown' || done || n % 2 === 0) return;
@@ -315,18 +365,51 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
       }
       return;
     }
-    setBoardKey((k) => k + 1);
+    // The move stays on the board, in red, while the server works out the
+    // answer to it.
+    const id = ++missSeq.current;
+    const fen = pos.fen;
+    setMiss({ id, n, uci, san: sanOf(fen, uci), facts: null, loading: true });
     setStatus('wrong');
+    setExplain(false);
+    showMiss();
     lose();
+    api.post<PuzzleMiss>('/api/tactics/refute', { fen, uci })
+      .then((facts) => setMiss((m) => (m?.id === id ? { ...m, facts, loading: false } : m)))
+      .catch(() => setMiss((m) => (m?.id === id ? { ...m, loading: false } : m)));
+  }
+
+  /** Play the wrong try out on the board (again). */
+  function showMiss() {
+    flashAt.current = Date.now();
+    setMissStep(1);
+    setReplay((r) => r + 1);
+    setRing(true);
+    playSound('wrong');
+  }
+
+  function replayMiss() {
+    if (!finished) setStatus('wrong');
+    showMiss();
+  }
+
+  /** Back to the position the wrong move was played in. */
+  function tryAgain() {
+    setMissStep(0);
+    setStatus('play');
+    setBoardKey((k) => k + 1);
   }
 
   function showHint() {
     lose();
+    setMissStep(0);
+    if (status === 'wrong') setStatus('play');
     setHint(hint === 'none' ? 'piece' : 'move');
   }
 
   function showSolution() {
     lose();
+    setMissStep(0);
     setHint('none');
     setStatus('shown');
   }
@@ -341,20 +424,30 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
 
   const finished = status === 'solved' || (status === 'shown' && done);
   const delta = result?.rated ? result.rating_after - result.rating_before : null;
+  const marks = frame ? frameMarks(frame, missStep === 1, player) : null;
+  const missText = miss?.facts ? missSentences(miss.facts, t, player, puzzleMateIn(puzzle, miss.n), finished) : null;
+  const missBody = miss && (miss.loading
+    ? <div className="flex items-center gap-1.5 text-chesscom-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t('train.puzzles.miss.loading')}</div>
+    : (missText ?? [t('train.puzzles.miss.none')]).map((line, i) => <p key={i}>{line}</p>));
+  const canReplay = !!miss?.facts?.line.length;
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row">
       <div className={`mx-auto w-full lg:max-w-[640px] lg:flex-1 board-theme-${user?.profile.board_theme ?? 'green'}`}>
-        <ChessBoard
-          fen={pos.fen}
-          orientation={player}
-          turnColor={pos.turn}
-          movable={yourTurn}
-          onMove={onMove}
-          lastMove={pos.lastMove as never}
-          arrows={arrows as never}
-          resetKey={boardKey}
-        />
+        <div className={`rounded-md transition-shadow ${ring ? 'ring-4 ring-bad/80' : ''}`}>
+          <ChessBoard
+            fen={frame?.fen ?? pos.fen}
+            orientation={player}
+            turnColor={frame?.turn ?? pos.turn}
+            movable={yourTurn && !frame}
+            onMove={onMove}
+            lastMove={(frame?.lastMove ?? pos.lastMove) as never}
+            arrows={(marks?.arrows ?? arrows) as never}
+            squareClasses={marks?.squares}
+            animate={missStep > 1}
+            resetKey={boardKey}
+          />
+        </div>
       </div>
 
       <aside className="space-y-3 lg:w-[340px]">
@@ -377,16 +470,37 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
           {stats?.provisional && <div className="mt-1 text-[11px] text-chesscom-400">{t('train.puzzles.provisional')}</div>}
         </div>
 
-        <div className={`card p-4 ${status === 'wrong' ? 'border-move-mistake bg-move-mistake/5' : finished && status === 'solved' ? 'border-board-dark bg-board-dark/5' : ''}`}>
+        <div className={`card p-4 ${status === 'wrong' ? 'border-bad bg-bad/5 dark:bg-bad/10' : finished && status === 'solved' ? 'border-board-dark bg-board-dark/5' : ''}`}>
           {!finished && status !== 'wrong' && (
             <div className="text-sm font-semibold text-chesscom-900 dark:text-chesscom-100">
               {n === 0 ? t('train.puzzles.watch') : player === 'white' ? t('train.puzzles.findWhite') : t('train.puzzles.findBlack')}
             </div>
           )}
-          {status === 'wrong' && (
-            <div className="flex items-start gap-2 text-sm text-chesscom-700 dark:text-chesscom-200">
-              <X className="mt-0.5 h-4 w-4 shrink-0 text-move-mistake" /> <span>{t('train.puzzles.wrong')}</span>
-            </div>
+          {status === 'play' && miss && miss.n === n && !done && (
+            <button onClick={replayMiss} className="mt-1 text-xs text-chesscom-500 underline-offset-2 hover:underline">
+              {t('train.puzzles.miss.why', { move: miss.san })}
+            </button>
+          )}
+          {status === 'wrong' && miss && (
+            <>
+              <div className="flex items-start gap-2 text-sm text-chesscom-700 dark:text-chesscom-200">
+                <X className="mt-0.5 h-5 w-5 shrink-0 text-bad" />
+                <div className="min-w-0 space-y-1">
+                  <div className="font-semibold text-chesscom-900 dark:text-chesscom-100">{t('train.puzzles.miss.title', { move: miss.san })}</div>
+                  {missBody}
+                </div>
+              </div>
+              <div className="mt-3 flex gap-2">
+                <button onClick={tryAgain} className="btn-primary flex-1 text-sm">
+                  <RotateCcw className="h-4 w-4" /> {t('train.puzzles.miss.tryAgain')}
+                </button>
+                {canReplay && (
+                  <button onClick={replayMiss} className="btn-secondary flex-1 text-sm">
+                    <Play className="h-4 w-4" /> {t('train.puzzles.miss.replay')}
+                  </button>
+                )}
+              </div>
+            </>
           )}
           {finished && status === 'solved' && (
             <div className="flex items-start gap-2 text-sm font-semibold">
@@ -418,7 +532,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
           {(finished || status === 'shown') && (
             <div className="mt-3 flex gap-2">
               {status === 'shown' && done && (
-                <button onClick={() => { setN(1); setStatus('play'); setBoardKey((k) => k + 1); }} className="btn-secondary flex-1 text-sm">
+                <button onClick={() => { setN(1); setStatus('play'); setMissStep(0); setBoardKey((k) => k + 1); }} className="btn-secondary flex-1 text-sm">
                   <RotateCcw className="h-4 w-4" /> {t('train.puzzles.tryIt')}
                 </button>
               )}
@@ -428,6 +542,44 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
             </div>
           )}
         </div>
+
+        {/* Once it's over: the wrong try again, to replay — and the AI coach
+            on it, which names the better move, so never before. */}
+        {finished && miss && (
+          <div className="card space-y-2 p-4 text-sm text-chesscom-700 dark:text-chesscom-200">
+            {/* Not uppercase: it would turn the SAN into "RXC7+". */}
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-chesscom-500">
+              <X className="h-3.5 w-3.5 text-bad" /> {t('train.puzzles.miss.recap', { move: miss.san })}
+            </div>
+            <div className="space-y-1">{missBody}</div>
+            <div className="flex gap-2">
+              {missStep > 0 ? (
+                <button onClick={() => setMissStep(0)} className="btn-secondary flex-1 text-sm">
+                  <Undo2 className="h-4 w-4" /> {t('train.puzzles.miss.back')}
+                </button>
+              ) : canReplay && (
+                <button onClick={replayMiss} className="btn-secondary flex-1 text-sm">
+                  <Play className="h-4 w-4" /> {t('train.puzzles.miss.replay')}
+                </button>
+              )}
+              {coach?.configured && miss.facts && !explain && (
+                <button onClick={() => setExplain(true)} className="btn-secondary flex-1 text-sm">
+                  <Sparkles className="h-4 w-4" /> {t('train.puzzles.miss.explainMore')}
+                </button>
+              )}
+            </div>
+            {explain && miss.facts && (
+              <CoachPanel
+                systemConfigured
+                request={() => coachMissRequest(puzzle, miss.n, miss.facts!)}
+                autoPlay
+                debounceMs={0}
+                triggerKey={`${puzzle.id}:${miss.id}`}
+                compact
+              />
+            )}
+          </div>
+        )}
 
         {finished && puzzle.openings && puzzle.openings.length > 0 && (
           <div className="card flex items-center gap-1.5 p-3 text-xs text-chesscom-500">
