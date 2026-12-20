@@ -177,7 +177,7 @@ export default function PuzzleRush({ kind }: { kind: 'rush' | 'streak' }) {
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row">
-      <RunBoard key={step.puzzle.id} puzzle={step.puzzle} disabled={busy} onDone={(solved) => void answer(solved)} flash={flash} />
+      <RunBoard key={step.puzzle.id} puzzle={step.puzzle} disabled={busy} onDone={(solved) => void answer(solved)} flash={flash} holdMs={kind === 'streak' ? 500 : 300} />
       <aside className="space-y-3 lg:w-[300px]">
         <div className="card grid grid-cols-2 gap-3 p-4">
           {deadline !== null && (
@@ -211,13 +211,15 @@ export default function PuzzleRush({ kind }: { kind: 'rush' | 'streak' }) {
 
 /** One puzzle of a run: the opponent's move, then yours. The first wrong
  *  move ends it as a miss. */
-function RunBoard({ puzzle, disabled, onDone, flash }: { puzzle: TacticsPuzzle; disabled: boolean; onDone: (solved: boolean) => void; flash: 'right' | 'wrong' | null }) {
+function RunBoard({ puzzle, disabled, onDone, flash, holdMs }: { puzzle: TacticsPuzzle; disabled: boolean; onDone: (solved: boolean) => void; flash: 'right' | 'wrong' | null; holdMs: number }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const player = playerOf(puzzle);
   const [n, setN] = useState(0);
   const [boardKey, setBoardKey] = useState(0);
   const [over, setOver] = useState(false);
+  // Solved: green squares and a ✓ for a moment, then the next puzzle.
+  const [solved, setSolved] = useState(false);
   // A miss: your move, then (missStep 2) the opponent's answer, if it came in
   // time; `settled` once it has or the wait is over.
   const [miss, setMiss] = useState<{ n: number; uci: string; at: number; reply: string | null; settled: boolean } | null>(null);
@@ -267,7 +269,8 @@ function RunBoard({ puzzle, disabled, onDone, flash }: { puzzle: TacticsPuzzle; 
       if (n + 1 >= puzzle.moves.length) {
         setN(puzzle.moves.length);
         setOver(true);
-        onDone(true);
+        setSolved(true);
+        window.setTimeout(() => onDoneRef.current(true), holdMs);
       } else {
         setN(n + 1);
       }
@@ -285,7 +288,8 @@ function RunBoard({ puzzle, disabled, onDone, flash }: { puzzle: TacticsPuzzle; 
   const marks = frame ? frameMarks(frame, missStep === 1, player) : null;
 
   // A miss rings red on its own board; the parent's 'wrong' flash would land on the next puzzle.
-  const ring = missStep > 0 ? 'ring-4 ring-bad/80' : flash === 'right' ? 'ring-4 ring-board-dark/60' : '';
+  const ring = missStep > 0 ? 'ring-4 ring-bad/80' : solved ? 'puzzle-solved-ring' : flash === 'right' ? 'ring-4 ring-board-dark/60' : '';
+  const solvedMove = solved ? pos.lastMove : undefined;
   return (
     <div className="mx-auto w-full lg:max-w-[640px] lg:flex-1">
       <div className={`rounded-md transition-shadow board-theme-${user?.profile.board_theme ?? 'green'} ${ring}`}>
@@ -297,7 +301,8 @@ function RunBoard({ puzzle, disabled, onDone, flash }: { puzzle: TacticsPuzzle; 
           onMove={onMove}
           lastMove={(frame?.lastMove ?? pos.lastMove) as never}
           arrows={marks?.arrows as never}
-          squareClasses={marks?.squares}
+          squareClasses={marks?.squares ?? (solvedMove ? { [solvedMove[0]]: 'puzzle-solved', [solvedMove[1]]: 'puzzle-solved' } : undefined)}
+          solvedSquare={solvedMove?.[1]}
           animate={missStep > 1}
           resetKey={boardKey}
         />

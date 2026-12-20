@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BookOpen, Check, Eye, Flame, Lightbulb, ListOrdered, Loader2, Play, RotateCcw, Sparkles, Timer, Trophy, TrendingDown, TrendingUp, Undo2, X, Zap } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, ChevronDown, Eye, Flame, Lightbulb, ListOrdered, Loader2, Play, RotateCcw, Sparkles, Timer, Trophy, TrendingDown, TrendingUp, Undo2, X, Zap } from 'lucide-react';
 import ChessBoard from './ChessBoard';
 import CoachPanel from './CoachPanel';
 import PuzzleRush from './PuzzleRush';
@@ -83,6 +83,7 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
     return q;
   }, { replace: true });
   const [theme, setTheme] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   // A Lichess theme from the list, instead of one of the chips.
   const [tag, setTag] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -156,11 +157,11 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
   if (daily) return <div className="card p-10 text-center text-sm text-chesscom-500">{t('common.loading')}</div>;
 
   const modeTabs = (
-    <div role="tablist" className="flex flex-wrap gap-1 border-b border-chesscom-200 dark:border-chesscom-700">
+    <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-chesscom-200 [scrollbar-width:none] dark:border-chesscom-700 lg:flex-wrap lg:overflow-visible">
       {MODES.map((m) => {
         const Icon = { puzzles: Zap, rush: Timer, streak: Flame, leaderboard: ListOrdered }[m];
         return (
-          <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`tab-pill flex items-center gap-1.5 ${mode === m ? 'is-active' : ''}`}>
+          <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={`tab-pill flex shrink-0 items-center gap-1.5 whitespace-nowrap ${mode === m ? 'is-active' : ''}`}>
             <Icon className="h-4 w-4" /> {t(`train.puzzles.modes.${m}`)}
           </button>
         );
@@ -174,6 +175,15 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
   return (
     <div className="space-y-3">
       {modeTabs}
+      {/* On a phone or tablet the filters fold away, so the board and Next fit on one screen. */}
+      <button onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen} className="flex w-full items-center justify-between rounded-lg border border-chesscom-200 px-3 py-1.5 text-xs text-chesscom-600 dark:border-chesscom-700 dark:text-chesscom-300 lg:hidden">
+        <span className="truncate">
+          <span className="font-semibold">{t('train.puzzles.filters.title', { defaultValue: 'Filters' })}:</span>{' '}
+          {[tag ? themeName(t, tag) : theme ? t(`train.puzzles.themes.${theme}`) : t('train.puzzles.themes.all'), t(`train.puzzles.difficulty.${difficulty}`), opening ? openingName(opening) : null].filter(Boolean).join(' · ')}
+        </span>
+        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${filtersOpen ? 'rotate-180' : ''}`} />
+      </button>
+      <div className={`space-y-3 ${filtersOpen ? '' : 'hidden lg:block'}`}>
       <div className="flex flex-wrap items-center gap-1.5">
         <ThemeChip active={theme === null && tag === null} onClick={() => { setTheme(null); setTag(null); setRun((r) => r + 1); }} label={t('train.puzzles.themes.all')} />
         {THEMES.map((th) => (
@@ -226,6 +236,7 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
             {t('train.puzzles.filters.clear')}
           </button>
         )}
+      </div>
       </div>
 
       {loading && <div className="card p-10 text-center text-sm text-chesscom-500">{t('common.loading')}</div>}
@@ -446,7 +457,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
   const canReplay = !!miss?.facts?.line.length;
 
   return (
-    <div className="flex flex-col gap-4 lg:flex-row">
+    <div className={`flex flex-col gap-4 lg:flex-row ${finished || (status === 'shown' && done) ? 'pb-16 lg:pb-0' : ''}`}>
       <div className={`mx-auto w-full lg:max-w-[640px] lg:flex-1 board-theme-${user?.profile.board_theme ?? 'green'}`}>
         <div className={`rounded-md transition-shadow ${ring ? 'ring-4 ring-bad/80' : solvedMove ? 'puzzle-solved-ring' : ''}`}>
           <ChessBoard
@@ -558,6 +569,16 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
             </div>
           )}
         </div>
+
+        {/* Below lg the panel sits under the board, out of sight on a phone:
+            Next also rides above the bottom tab bar once the puzzle is over. */}
+        {(finished || (status === 'shown' && done)) && (
+          <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-chesscom-200 bg-white/95 p-2 backdrop-blur dark:border-chesscom-700 dark:bg-chesscom-900/95 lg:hidden">
+            <button onClick={onNext} className="btn-primary w-full text-sm">
+              {daily ? t('train.puzzles.daily.more') : t('train.puzzles.next')} <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
         {/* Once it's over: the wrong try again, to replay — and the AI coach
             on it, which names the better move, so never before. */}

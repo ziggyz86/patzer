@@ -9,7 +9,7 @@ export function PuzzlesBody({ daily, onLeaveDaily }: { daily: boolean; onLeaveDa
   const { t } = useTranslation();
   return (
     <>
-      <header>
+      <header className="hidden lg:block">
         <h1 className="page-h1 flex items-center gap-2"><Zap className="h-6 w-6 text-gold-600" />{t('train.tabs.puzzles')}</h1>
         <p className="page-sub">{t('train.puzzles.intro')}</p>
       </header>
