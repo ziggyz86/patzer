@@ -634,7 +634,7 @@ function Puzzle({ puzzle, stats, daily, onNext }: { puzzle: TacticsPuzzle; stats
         </div>
         {!finished && status !== 'shown' && <div className="px-1 text-[11px] leading-relaxed text-chesscom-400">{t('train.puzzles.rules')}</div>}
       </aside>
-      <VictoryOverlay open={mateOpen} how="checkmate" onDismiss={() => setMateOpen(false)} />
+      <VictoryOverlay open={mateOpen} how="checkmate" autoDismissMs={2500} onDismiss={() => setMateOpen(false)} />
     </div>
   );
 }

@@ -115,7 +115,7 @@ describe('Play: the win celebration', () => {
     expect(overlay()!.textContent).toContain('+14');
     expect(screen.getByRole('status')).toBeTruthy();
     expect(board().dataset.topple).toBe('white');
-    expect(celebrate).toHaveBeenCalledWith('victory');
+    expect(celebrate).toHaveBeenCalledWith('victory', 3600);
     expect(playSound).toHaveBeenCalledWith('victory');
     expect(playSound).not.toHaveBeenCalledWith('game_end');
   });

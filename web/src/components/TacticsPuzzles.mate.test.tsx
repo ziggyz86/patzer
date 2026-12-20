@@ -54,6 +54,8 @@ describe('a puzzle solved with checkmate', () => {
     expect(await screen.findByText('Victory!')).toBeTruthy();
     expect(board.current!.toppleKing).toBe('black');
     expect(celebrate).not.toHaveBeenCalledWith('clean');
+    // A puzzle's Victory card is short: gone on its own after 2.5 s.
+    await vi.waitFor(() => expect(screen.queryByText('Victory!')).toBeNull(), { timeout: 4000 });
   });
 
   it('keeps the ordinary confetti when the last move is not mate', async () => {

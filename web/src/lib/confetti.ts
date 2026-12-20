@@ -14,7 +14,8 @@ let victoryReset: (() => void) | null = null;
 // still loading cancels the fireworks it would have started.
 let victoryRun = 0;
 
-export async function celebrate(kind: Kind): Promise<void> {
+/** `victoryMs`: how long the victory fireworks keep going (default 3.6 s). */
+export async function celebrate(kind: Kind, victoryMs = VICTORY_MS): Promise<void> {
   const run = kind === 'victory' ? ++victoryRun : 0;
   try {
     const { default: confetti } = await import('canvas-confetti');
@@ -25,7 +26,7 @@ export async function celebrate(kind: Kind): Promise<void> {
       if (run !== victoryRun) return;
       if (victoryTimer !== null) window.clearTimeout(victoryTimer);
       victoryReset = () => confetti.reset();
-      const end = Date.now() + VICTORY_MS;
+      const end = Date.now() + victoryMs;
       const fw = { colors: VICTORY_COLORS, disableForReducedMotion: true, zIndex: 80, spread: 360, ticks: 90, gravity: 0.85, decay: 0.92 };
       const burst = () => {
         if (run !== victoryRun) return;

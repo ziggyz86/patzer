@@ -15,13 +15,15 @@ interface Props {
   opponent?: string | null;
   /** Rating change of a rated game, once known. */
   ratingDelta?: number | null;
+  /** How long it stays up on its own; the fireworks stop a second before. */
+  autoDismissMs?: number;
   onDismiss: () => void;
 }
 
 /** A won game: fireworks, a fanfare and a "Victory!" card over the game-over
- *  panel. Any tap, Esc or six seconds puts it away. Announced politely and
+ *  panel. Any tap, Esc or six seconds (2.5 s for a puzzle) puts it away. Announced politely and
  *  never takes focus. */
-export default function VictoryOverlay({ open, how, opponent, ratingDelta, onDismiss }: Props) {
+export default function VictoryOverlay({ open, how, opponent, ratingDelta, autoDismissMs = AUTO_DISMISS_MS, onDismiss }: Props) {
   const { t } = useTranslation();
   const still = !!useReducedMotion();
   const dismissRef = useRef(onDismiss);
@@ -29,9 +31,9 @@ export default function VictoryOverlay({ open, how, opponent, ratingDelta, onDis
 
   useEffect(() => {
     if (!open) return;
-    if (!still) void celebrate('victory');
+    if (!still) void celebrate('victory', Math.min(3600, Math.max(800, autoDismissMs - 1000)));
     playSound('victory');
-    const timer = window.setTimeout(() => dismissRef.current(), AUTO_DISMISS_MS);
+    const timer = window.setTimeout(() => dismissRef.current(), autoDismissMs);
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') dismissRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => {
