@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Chess } from 'chess.js';
 import { Target, RotateCcw, ArrowRight, Lightbulb, Check, X, Trophy, BookOpen, Zap, Eye, Loader2, Repeat, Grid3x3, PenLine } from 'lucide-react';
 import BetaBadge from '../components/BetaBadge';
-import TacticsPuzzles from '../components/TacticsPuzzles';
+import { PuzzlesBody } from './Puzzles';
 import CoordinateTrainer from '../components/CoordinateTrainer';
 import NotationTrainer from '../components/NotationTrainer';
 import ChessBoard from '../components/ChessBoard';
@@ -77,20 +77,7 @@ export default function Train() {
         </>
       )}
       {tab === 'coordinates' || tab === 'notation' ? null : tab === 'puzzles' ? (
-        <>
-          <header>
-            <h1 className="page-h1 flex items-center gap-2"><Zap className="h-6 w-6 text-gold-600" />{t('train.tabs.puzzles')}</h1>
-            <p className="page-sub">{t('train.puzzles.intro')}</p>
-          </header>
-          <TacticsPuzzles
-            daily={params.get('daily') === '1'}
-            onLeaveDaily={() => setParams({ tab: 'puzzles' }, { replace: true })}
-          />
-          <footer className="pt-2 text-center text-xs text-chesscom-400">
-            {t('train.puzzles.credit')}{' '}
-            <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 hover:text-chesscom-600 dark:hover:text-chesscom-200">database.lichess.org</a>
-          </footer>
-        </>
+        <PuzzlesBody daily={params.get('daily') === '1'} onLeaveDaily={() => setParams({ tab: 'puzzles' }, { replace: true })} />
       ) : <FromYourGames onPuzzles={() => setTab('puzzles')} />}
     </div>
   );

@@ -58,7 +58,13 @@ export default function TacticsPuzzles({ daily = false, onLeaveDaily }: { daily?
   const [params, setParams] = useSearchParams();
   const rawMode = params.get('mode');
   const mode: Mode = MODES.includes(rawMode as Mode) ? (rawMode as Mode) : 'puzzles';
-  const setMode = (next: Mode) => setParams(next === 'puzzles' ? { tab: 'puzzles' } : { tab: 'puzzles', mode: next }, { replace: true });
+  // Keeps the rest of the URL (?tab=puzzles on /train), drops ?daily.
+  const setMode = (next: Mode) => setParams((p) => {
+    const q = new URLSearchParams(p);
+    q.delete('daily');
+    if (next === 'puzzles') q.delete('mode'); else q.set('mode', next);
+    return q;
+  }, { replace: true });
   const [theme, setTheme] = useState<string | null>(null);
   // A Lichess theme from the list, instead of one of the chips.
   const [tag, setTag] = useState<string | null>(null);

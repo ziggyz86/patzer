@@ -282,7 +282,7 @@ function DailyPuzzleTile() {
     : done ? (done.solved ? t('home.dailySolved') : t('home.dailyDone'))
     : t('home.dailyOpen');
   return (
-    <Link to="/train?tab=puzzles&daily=1" className="card-hover flex h-full items-start gap-3 p-4">
+    <Link to="/puzzles?daily=1" className="card-hover flex h-full items-start gap-3 p-4">
       <Pill tone={done ? 'board' : 'gold'} Icon={Target} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">

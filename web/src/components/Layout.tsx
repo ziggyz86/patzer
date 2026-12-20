@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft } from 'lucide-react';
+import { LogOut, Home, Swords, BookOpen, Settings as SettingsIcon, Users, Server, Menu, X, BarChart3, Target, Search, Keyboard, BookMarked, ListChecks, Microscope, GraduationCap, MoreHorizontal, ChevronLeft, Puzzle } from 'lucide-react';
 import { api } from '../api';
 import UpdateNotice from './UpdateNotice';
 import { useAuth } from '../state/auth';
@@ -118,6 +118,7 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
     { to: '/review', icon: BookOpen, label: t('home.reviewTitle') },
     { to: '/insights', icon: BarChart3, label: t('insights.title', { defaultValue: 'Insights' }) },
     { to: '/train', icon: Target, label: t('train.nav', { defaultValue: 'Train' }) },
+    { to: '/puzzles', icon: Puzzle, label: t('train.tabs.puzzles') },
     { to: '/learn', icon: GraduationCap, label: t('learn.nav') },
     { to: '/openings', icon: BookMarked, label: t('openings.nav', { defaultValue: 'Openings' }) },
     { to: '/plan', icon: ListChecks, label: t('plan.nav', { defaultValue: 'Plan' }) },
@@ -261,6 +262,7 @@ export default function Layout({ onOpenPalette, onOpenShortcuts }: LayoutProps) 
               <MobileNavItem to="/review" icon={BookOpen} label={t('home.reviewTitle')} />
               <MobileNavItem to="/insights" icon={BarChart3} label={t('insights.title', { defaultValue: 'Insights' })} />
               <MobileNavItem to="/train" icon={Target} label={t('train.nav', { defaultValue: 'Train' })} />
+              <MobileNavItem to="/puzzles" icon={Puzzle} label={t('train.tabs.puzzles')} />
               <MobileNavItem to="/learn" icon={GraduationCap} label={t('learn.nav')} />
               <MobileNavItem to="/openings" icon={BookMarked} label={t('openings.nav', { defaultValue: 'Openings' })} />
               <MobileNavItem to="/plan" icon={ListChecks} label={t('plan.nav', { defaultValue: 'Plan' })} />
